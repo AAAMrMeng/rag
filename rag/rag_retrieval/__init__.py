@@ -1,6 +1,7 @@
 """Public package API for hybrid retrieval and answer synthesis."""
 
 from .workflow import (
+    classify_query_route,
     interactive_loop,
     load_hybrid_index,
     query_with_llm,
@@ -12,6 +13,7 @@ from .workflow import (
 )
 
 __all__ = [
+    "classify_query_route",
     "interactive_loop",
     "load_hybrid_index",
     "query_with_llm",

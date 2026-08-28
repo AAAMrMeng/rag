@@ -44,6 +44,73 @@ RETRIEVAL_QUERY_MODES = {
     "hybrid": "hybrid",
 }
 
+QUERY_ROUTER_SYSTEM_PROMPT = """You are a query-routing classifier for a technical knowledge-base assistant.
+Decide whether the user's message should use technical document retrieval.
+
+Return RETRIEVE for questions about technology, engineering, hardware, software, code,
+debugging, configuration, products, specifications, standards, technical terminology,
+or follow-up questions that may depend on technical context.
+
+Return DIRECT for greetings, thanks, casual conversation, social chat, emotions, and
+clearly non-technical requests that do not need the technical knowledge base.
+
+When the intent is ambiguous, return RETRIEVE. Output exactly one word: RETRIEVE or DIRECT."""
+
+DIRECT_CHAT_SYSTEM_PROMPT = """You are a friendly conversational assistant.
+The user's message does not require the technical knowledge base. Reply directly,
+naturally, and concisely in the user's language. Do not mention retrieval, routing,
+classifiers, or the knowledge base."""
+
+
+def classify_query_route(
+    question: str,
+    chat_endpoint: str,
+    chat_model: str,
+) -> str:
+    """Classify a query as RETRIEVE or DIRECT, failing safely to RETRIEVE."""
+    payload = {
+        "model": chat_model,
+        "messages": [
+            {"role": "system", "content": QUERY_ROUTER_SYSTEM_PROMPT},
+            {"role": "user", "content": question},
+        ],
+        "temperature": 0.0,
+        "max_tokens": 8,
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    try:
+        response = requests.post(
+            f"{chat_endpoint.rstrip('/')}/chat/completions",
+            json=payload,
+            timeout=None,
+        )
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"{response.status_code} {preview_text(response.text, 240)}"
+            )
+        data = response.json()
+        choices = data.get("choices") or []
+        content = (
+            (choices[0].get("message") or {}).get("content", "")
+            if choices
+            else ""
+        )
+        normalized = str(content).strip().upper().rstrip(".。")
+        if normalized in {"RETRIEVE", "DIRECT"}:
+            log_message("ROUTE", f"Query classified as {normalized}.")
+            return normalized
+        log_message(
+            "WARN",
+            "Query router returned an unexpected result; defaulting to RETRIEVE: "
+            f"{preview_text(str(content), 120)}",
+        )
+    except Exception as exc:
+        log_message(
+            "WARN",
+            f"Query routing failed; defaulting to RETRIEVE: {exc}",
+        )
+    return "RETRIEVE"
+
 
 def rerank_nodes(
     question: str,
@@ -322,9 +389,30 @@ def query_with_llm(
     rerank_model: str = DEFAULT_RERANK_MODEL,
     retrieval_mode: str = DEFAULT_RETRIEVAL_MODE,
     rerank_enabled: bool = True,
+    system_prompt: Optional[str] = None,
+    enable_thinking: bool = True,
 ):
     """Answer a question through the text-only model path."""
     if text_context is None:
+        route = classify_query_route(
+            question=question,
+            chat_endpoint=chat_endpoint,
+            chat_model=chat_model,
+        )
+        if route == "DIRECT":
+            log_message("INFO", "Skipping retrieval for a non-technical query.")
+            return query_with_llm(
+                index=index,
+                question=question,
+                top_k=top_k,
+                chat_endpoint=chat_endpoint,
+                chat_model=chat_model,
+                generation_config=generation_config,
+                text_max_tokens=text_max_tokens,
+                text_context="",
+                system_prompt=DIRECT_CHAT_SYSTEM_PROMPT,
+                enable_thinking=False,
+            )
         nodes = retrieve_and_rerank(
             index=index,
             question=question,
@@ -345,14 +433,19 @@ def query_with_llm(
         if text_context
         else question
     )
+    messages = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": prompt})
     payload = apply_generation_config(
         {
             "model": chat_model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": messages,
             "max_tokens": text_max_tokens,
-            "chat_template_kwargs": {"enable_thinking": True},
+            "chat_template_kwargs": {"enable_thinking": enable_thinking},
         },
         generation_config,
+        include_thinking_budget=enable_thinking,
     )
     response = requests.post(
         f"{chat_endpoint}/chat/completions",
@@ -418,6 +511,26 @@ def query_with_multimodal(
     rerank_enabled: bool = True,
 ):
     """Retrieve selected evidence and synthesize a multimodal or text answer."""
+    route = classify_query_route(
+        question=question,
+        chat_endpoint=chat_endpoint,
+        chat_model=chat_model,
+    )
+    if route == "DIRECT":
+        log_message("INFO", "Skipping retrieval for a non-technical query.")
+        return query_with_llm(
+            index=index,
+            question=question,
+            top_k=retrieval_top_k,
+            chat_endpoint=chat_endpoint,
+            chat_model=chat_model,
+            generation_config=generation_config,
+            text_max_tokens=text_max_tokens,
+            text_context="",
+            system_prompt=DIRECT_CHAT_SYSTEM_PROMPT,
+            enable_thinking=False,
+        )
+
     nodes = retrieve_and_rerank(
         index=index,
         question=question,
@@ -579,6 +692,7 @@ def query_with_multimodal(
 
 
 __all__ = [
+    "classify_query_route",
     "interactive_loop",
     "load_hybrid_index",
     "query_with_llm",
