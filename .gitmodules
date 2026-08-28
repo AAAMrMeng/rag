@@ -1,0 +1,6 @@
+[submodule "data_process/MinerU"]
+	path = data_process/MinerU
+	url = https://github.com/opendatalab/MinerU.git
+[submodule "data_process/case_crawler"]
+	path = data_process/case_crawler
+	url = https://github.com/AAAMrMeng/crawler.git

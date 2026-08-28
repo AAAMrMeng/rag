@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/export_qalist_json/evaluation_schema.json",
+  "title": "LLM QAList case usability evaluation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "evaluation_schema_version",
+    "evaluation_prompt_version",
+    "evaluation_score_version",
+    "generated_at",
+    "evaluated_file",
+    "source_file",
+    "summary",
+    "cases",
+    "failures"
+  ],
+  "properties": {
+    "evaluation_schema_version": {"const": "2.0"},
+    "evaluation_prompt_version": {"type": "string", "minLength": 1},
+    "evaluation_score_version": {"const": "1.0"},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "evaluated_file": {"type": "string", "minLength": 1},
+    "source_file": {"type": "string", "minLength": 1},
+    "summary": {"$ref": "#/$defs/summary"},
+    "cases": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/case_evaluation"}
+    },
+    "failures": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/failure"}
+    }
+  },
+  "$defs": {
+    "dimensions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence_grounding",
+        "semantic_completeness",
+        "technical_fidelity",
+        "image_fidelity",
+        "qa_alignment",
+        "answer_substance",
+        "noise_control",
+        "language_quality",
+        "self_containment",
+        "retrieval_specificity",
+        "chunk_atomicity",
+        "context_completeness"
+      ],
+      "properties": {
+        "evidence_grounding": {"type": "number", "minimum": 0, "maximum": 5},
+        "semantic_completeness": {"type": "number", "minimum": 0, "maximum": 5},
+        "qa_alignment": {"type": "number", "minimum": 0, "maximum": 5},
+        "answer_substance": {"type": "number", "minimum": 0, "maximum": 5},
+        "noise_control": {"type": "number", "minimum": 0, "maximum": 5},
+        "technical_fidelity": {"type": "number", "minimum": 0, "maximum": 5},
+        "image_fidelity": {"type": "number", "minimum": 0, "maximum": 5},
+        "language_quality": {"type": "number", "minimum": 0, "maximum": 5},
+        "self_containment": {"type": "number", "minimum": 0, "maximum": 5},
+        "retrieval_specificity": {"type": "number", "minimum": 0, "maximum": 5},
+        "chunk_atomicity": {"type": "number", "minimum": 0, "maximum": 5},
+        "context_completeness": {"type": "number", "minimum": 0, "maximum": 5}
+      }
+    },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "severity",
+        "code",
+        "scope",
+        "origin",
+        "qa_pair_index",
+        "side",
+        "original_excerpt",
+        "cleaned_excerpt",
+        "description"
+      ],
+      "properties": {
+        "severity": {"enum": ["critical", "major", "minor"]},
+        "code": {
+          "enum": [
+            "ungrounded_claim",
+            "factual_contradiction",
+            "question_intent_drift",
+            "missing_valid_qa",
+            "semantic_detail_loss",
+            "condition_or_scope_drift",
+            "technical_literal_corruption",
+            "image_misalignment",
+            "image_unsupported_inference",
+            "qa_misalignment",
+            "non_substantive_answer",
+            "residual_process_noise",
+            "duplicate_qa",
+            "self_containment_gap",
+            "retrieval_specificity_gap",
+            "non_atomic_qa",
+            "context_omission",
+            "language_impairment",
+            "source_information_insufficient"
+          ]
+        },
+        "scope": {"enum": ["semantic_fidelity", "rag_readiness", "both"]},
+        "origin": {"enum": ["cleaning_error", "source_limitation"]},
+        "qa_pair_index": {
+          "anyOf": [
+            {"type": "integer", "minimum": 0},
+            {"type": "null"}
+          ]
+        },
+        "side": {"enum": ["question", "answer", "pair", "case"]},
+        "original_excerpt": {"type": "string"},
+        "cleaned_excerpt": {"type": "string"},
+        "description": {"type": "string", "minLength": 1}
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sheet", "row_start", "row_end"],
+      "properties": {
+        "sheet": {"type": "string", "minLength": 1},
+        "row_start": {"type": "integer", "minimum": 1},
+        "row_end": {"type": "integer", "minimum": 1},
+        "category": {"type": "string"},
+        "external_case_id": {"type": "string"}
+      }
+    },
+    "case_evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_uid",
+        "source",
+        "usable",
+        "score",
+        "semantic_fidelity_score",
+        "rag_readiness_score",
+        "dimensions",
+        "issues",
+        "reason"
+      ],
+      "properties": {
+        "case_uid": {"type": "string", "minLength": 1},
+        "source": {"$ref": "#/$defs/source"},
+        "usable": {"type": "boolean"},
+        "score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "semantic_fidelity_score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "rag_readiness_score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "dimensions": {"$ref": "#/$defs/dimensions"},
+        "issues": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/issue"}
+        },
+        "reason": {"type": "string", "minLength": 1}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "planned_cases",
+        "evaluated_cases",
+        "usable_cases",
+        "unusable_cases",
+        "failed_cases",
+        "usability_rate",
+        "strict_usability_rate",
+        "evaluation_coverage_rate",
+        "average_score",
+        "average_semantic_fidelity_score",
+        "average_rag_readiness_score",
+        "dimension_averages",
+        "issue_counts"
+      ],
+      "properties": {
+        "planned_cases": {"type": "integer", "minimum": 0},
+        "evaluated_cases": {"type": "integer", "minimum": 0},
+        "usable_cases": {"type": "integer", "minimum": 0},
+        "unusable_cases": {"type": "integer", "minimum": 0},
+        "failed_cases": {"type": "integer", "minimum": 0},
+        "usability_rate": {"type": "number", "minimum": 0, "maximum": 100},
+        "strict_usability_rate": {"type": "number", "minimum": 0, "maximum": 100},
+        "evaluation_coverage_rate": {"type": "number", "minimum": 0, "maximum": 100},
+        "average_score": {"type": "number", "minimum": 0, "maximum": 100},
+        "average_semantic_fidelity_score": {"type": "number", "minimum": 0, "maximum": 100},
+        "average_rag_readiness_score": {"type": "number", "minimum": 0, "maximum": 100},
+        "dimension_averages": {"$ref": "#/$defs/dimensions"},
+        "issue_counts": {
+          "type": "object",
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_uid", "error"],
+      "properties": {
+        "case_uid": {"type": "string", "minLength": 1},
+        "error": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

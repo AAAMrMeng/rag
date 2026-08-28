@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/qalist-cleaned-v1.schema.json",
+  "title": "Cleaned qalist QA pairs",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generated_at", "source_file", "cases"],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source_file": {
+      "type": "string",
+      "minLength": 1
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    }
+  },
+  "$defs": {
+    "content": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "text"],
+          "properties": {
+            "type": {"const": "text"},
+            "text": {"type": "string", "minLength": 1}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "image"],
+          "properties": {
+            "type": {"const": "image"},
+            "image": {"type": "string", "minLength": 1}
+          }
+        }
+      ]
+    },
+    "qa_pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["question", "answer"],
+      "properties": {
+        "question": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/content"}
+        },
+        "answer": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/content"}
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sheet", "row_start", "row_end"],
+      "properties": {
+        "sheet": {"type": "string", "minLength": 1},
+        "row_start": {"type": "integer", "minimum": 1},
+        "row_end": {"type": "integer", "minimum": 1},
+        "category": {"type": "string"},
+        "external_case_id": {"type": "string"}
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_uid", "source", "qa_pairs"],
+      "properties": {
+        "case_uid": {"type": "string", "minLength": 1},
+        "source": {"$ref": "#/$defs/source"},
+        "qa_pairs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/qa_pair"}
+        }
+      }
+    }
+  }
+}

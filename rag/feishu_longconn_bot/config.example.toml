@@ -1,0 +1,7 @@
+[feishu]
+app_id = "cli_xxxxxxxxxxxxxxxx"
+app_secret = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+base_url = "https://open.feishu.cn"
+require_mention = true
+reply_chunk_size = 3500
+dedup_ttl_seconds = 600

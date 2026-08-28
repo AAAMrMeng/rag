@@ -1,0 +1,41 @@
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local credentials and environment files
+.env
+.env.*
+!.env.example
+/rag/feishu_longconn_bot/config.toml
+/data_process/pdf_crawler/cookies.json
+/data_process/case_crawler/config.md
+/data_process/case_crawler/login_cookies.json
+
+# Source and generated document data
+/clean_pdfs/
+/md/
+/data_process/pdf_crawler/qualcomm_pdfs/
+/data_process/pdf_crawler/pdf_links_cache.json
+/data_process/case_crawler/case_data/
+/data_process/case_crawler/.crawler_artifacts/
+
+# Local RAG indexes, inputs, outputs and caches
+/rag/milvus_doc.db/
+/rag/milvus_qa.db/
+/rag/*.db.processed_files.json
+/rag/processed_files.json
+/rag/image_descriptions_cache.json
+/rag/qalist.xlsx
+/rag/qalist.llm*.json
+/rag/qalist_llm_images/
+
+# Logs and editor/OS files
+*.log
+.DS_Store
+.idea/
+.vscode/
