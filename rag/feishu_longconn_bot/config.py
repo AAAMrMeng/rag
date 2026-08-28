@@ -46,8 +46,10 @@ class FeishuAppConfig:
 
     app_id: str
     app_secret: str
+    bot_name: str = ""
     base_url: str = "https://open.feishu.cn"
     require_mention: bool = True
+    debug_full_message: bool = False
     reply_chunk_size: int = 3500
     dedup_ttl_seconds: int = 600
 
@@ -85,6 +87,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> FeishuAppConfig:
     config = FeishuAppConfig(
         app_id=_string_value(section, "app_id", "FEISHU_APP_ID"),
         app_secret=_string_value(section, "app_secret", "FEISHU_APP_SECRET"),
+        bot_name=_string_value(section, "bot_name", "FEISHU_BOT_NAME"),
         base_url=_string_value(
             section,
             "base_url",
@@ -94,6 +97,10 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> FeishuAppConfig:
         require_mention=_env_bool(
             "FEISHU_REQUIRE_MENTION",
             bool(section.get("require_mention", True)),
+        ),
+        debug_full_message=_env_bool(
+            "FEISHU_DEBUG_FULL_MESSAGE",
+            bool(section.get("debug_full_message", False)),
         ),
         reply_chunk_size=_env_int(
             "FEISHU_REPLY_CHUNK_SIZE",

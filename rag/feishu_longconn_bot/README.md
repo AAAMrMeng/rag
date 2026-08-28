@@ -33,8 +33,10 @@ python -m pip install -r feishu_longconn_bot/requirements.txt
 [feishu]
 app_id = "cli_xxx"
 app_secret = "xxx"
+bot_name = "8650 CE Robot"
 base_url = "https://open.feishu.cn"
 require_mention = true
+debug_full_message = false
 reply_chunk_size = 3500
 dedup_ttl_seconds = 600
 ```
@@ -45,8 +47,9 @@ dedup_ttl_seconds = 600
 chmod 600 /data/zirui/Kbase/rag/feishu_longconn_bot/config.toml
 ```
 
-`FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_BASE_URL`、
-`FEISHU_REQUIRE_MENTION`、`FEISHU_REPLY_CHUNK_SIZE` 和
+`FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_BOT_NAME`、`FEISHU_BASE_URL`、
+`FEISHU_REQUIRE_MENTION`、`FEISHU_DEBUG_FULL_MESSAGE`、
+`FEISHU_REPLY_CHUNK_SIZE` 和
 `FEISHU_DEDUP_TTL_SECONDS` 环境变量可以覆盖对应 TOML 配置。
 
 Embedding API 使用 served model name `models--BAAI--bge-m3`；本地 tokenizer

@@ -1,7 +1,9 @@
 [feishu]
 app_id = "cli_xxxxxxxxxxxxxxxx"
 app_secret = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+bot_name = "8650 CE Robot"
 base_url = "https://open.feishu.cn"
 require_mention = true
+debug_full_message = false
 reply_chunk_size = 3500
 dedup_ttl_seconds = 600

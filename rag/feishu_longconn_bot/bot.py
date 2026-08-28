@@ -9,6 +9,7 @@ from .config import FeishuAppConfig
 from .preflight import import_channel_class
 from .utils import (
     MessageDeduplicator,
+    format_message_debug,
     get_message_text,
     should_answer_message,
     split_reply,
@@ -43,9 +44,9 @@ async def run_bot(
         if not should_answer_message(message, feishu_config.require_mention):
             return
 
-        text = get_message_text(message)
+        text = get_message_text(message, bot_name=feishu_config.bot_name)
         chat_id = str(getattr(message, "chat_id", "") or "")
-        if not text or not chat_id:
+        if not chat_id:
             return
 
         print(
@@ -77,6 +78,9 @@ async def run_bot(
 
     async def on_message(message: Any) -> None:
         """Acknowledge delivery quickly and process the RAG request in background."""
+        if feishu_config.debug_full_message:
+            print("[feishu-longconn] full inbound message:")
+            print(format_message_debug(message))
         message_id = str(
             getattr(message, "message_id", "")
             or getattr(message, "id", "")

@@ -6,6 +6,29 @@ from typing import Any, Optional
 from llama_index.core import VectorStoreIndex
 
 from rag_common import build_generation_config
+from rag_common.defaults import (
+    DEFAULT_CANDIDATE_TOP_K,
+    DEFAULT_CHAT_ENDPOINT,
+    DEFAULT_CHAT_MODEL,
+    DEFAULT_CHUNK_OVERLAP,
+    DEFAULT_CHUNK_SIZE,
+    DEFAULT_DB_PATH,
+    DEFAULT_EMBEDDING_ENDPOINT,
+    DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_EMBEDDING_TOKENIZER,
+    DEFAULT_MULTIMODAL_ENDPOINT,
+    DEFAULT_MULTIMODAL_MODEL,
+    DEFAULT_RERANK_ENDPOINT,
+    DEFAULT_RERANK_MODEL,
+    DEFAULT_RETRIEVAL_MODE,
+    DEFAULT_RETRIEVAL_TOP_K,
+    DEFAULT_SAMPLING_TOP_K,
+    DEFAULT_TEMPERATURE,
+    DEFAULT_TEXT_MAX_TOKENS,
+    DEFAULT_THINKING_TOKEN_BUDGET,
+    DEFAULT_TOP_P,
+    DEFAULT_VLLM_API_KEY,
+)
 from rag_retrieval import load_hybrid_index, query_with_multimodal
 
 
@@ -24,35 +47,64 @@ def get_env_bool(name: str, default: bool) -> bool:
 
 @dataclass
 class ServiceConfig:
-    embedding_model: str = os.getenv("RAG_EMBEDDING_MODEL", "models--BAAI--bge-m3")
-    embedding_tokenizer: str = os.getenv("RAG_EMBEDDING_TOKENIZER", "/data/zirui/models--BAAI--bge-m3")
-    chat_model: str = os.getenv("RAG_CHAT_MODEL", "/data/zirui/models--nvidia--Qwen3.6-35B-A3B-NVFP4")
-    multimodal_model_name: str = os.getenv("RAG_MULTIMODAL_MODEL", "/data/zirui/models--nvidia--Qwen3.6-35B-A3B-NVFP4")
-    vllm_api_key: str = os.getenv("RAG_VLLM_API_KEY", "EMPTY")
-    embedding_endpoint: str = os.getenv("RAG_EMBEDDING_ENDPOINT", "http://localhost:8000/v1")
-    chat_endpoint: str = os.getenv("RAG_CHAT_ENDPOINT", "http://localhost:8002/v1")
-    multimodal_endpoint: str = os.getenv("RAG_MULTIMODAL_ENDPOINT", "http://localhost:8002/v1")
-    rerank_endpoint: str = os.getenv("RAG_RERANK_ENDPOINT", "http://localhost:8001/v1")
-    rerank_model: str = os.getenv("RAG_RERANK_MODEL", "models--BAAI--bge-reranker-v2-m3")
+    embedding_model: str = os.getenv("RAG_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
+    embedding_tokenizer: str = os.getenv(
+        "RAG_EMBEDDING_TOKENIZER", DEFAULT_EMBEDDING_TOKENIZER
+    )
+    chat_model: str = os.getenv("RAG_CHAT_MODEL", DEFAULT_CHAT_MODEL)
+    multimodal_model_name: str = os.getenv(
+        "RAG_MULTIMODAL_MODEL", DEFAULT_MULTIMODAL_MODEL
+    )
+    vllm_api_key: str = os.getenv("RAG_VLLM_API_KEY", DEFAULT_VLLM_API_KEY)
+    embedding_endpoint: str = os.getenv(
+        "RAG_EMBEDDING_ENDPOINT", DEFAULT_EMBEDDING_ENDPOINT
+    )
+    chat_endpoint: str = os.getenv("RAG_CHAT_ENDPOINT", DEFAULT_CHAT_ENDPOINT)
+    multimodal_endpoint: str = os.getenv(
+        "RAG_MULTIMODAL_ENDPOINT", DEFAULT_MULTIMODAL_ENDPOINT
+    )
+    rerank_endpoint: str = os.getenv("RAG_RERANK_ENDPOINT", DEFAULT_RERANK_ENDPOINT)
+    rerank_model: str = os.getenv("RAG_RERANK_MODEL", DEFAULT_RERANK_MODEL)
     rerank_enabled: bool = get_env_bool("RAG_RERANK_ENABLED", True)
-    db_path: str = os.getenv("RAG_DB_PATH", "./milvus_doc.db")
-    chunk_size: int = int(os.getenv("RAG_CHUNK_SIZE", "1000"))
-    chunk_overlap: int = int(os.getenv("RAG_CHUNK_OVERLAP", "200"))
-    retrieval_top_k: int = int(os.getenv("RAG_TOP_K", os.getenv("RAG_RETRIEVAL_TOP_K", "3")))
-    retrieval_mode: str = os.getenv("RAG_RETRIEVAL_MODE", "hybrid")
-    hybrid_top_k: int = int(os.getenv("RAG_HYBRID_TOP_K", "20"))
-    text_max_tokens: int = int(os.getenv("RAG_TEXT_MAX_TOKENS", "20480"))
-    thinking_token_budget: int = int(os.getenv("RAG_THINKING_TOKEN_BUDGET", "1024"))
-    sampling_top_k: int = int(os.getenv("RAG_SAMPLING_TOP_K", "20"))
-    top_p: float = float(os.getenv("RAG_TOP_P", "0.9"))
-    temperature: float = float(os.getenv("RAG_TEMPERATURE", "0.0"))
+    db_path: str = os.getenv("RAG_DB_PATH", DEFAULT_DB_PATH)
+    chunk_size: int = int(os.getenv("RAG_CHUNK_SIZE", str(DEFAULT_CHUNK_SIZE)))
+    chunk_overlap: int = int(
+        os.getenv("RAG_CHUNK_OVERLAP", str(DEFAULT_CHUNK_OVERLAP))
+    )
+    retrieval_top_k: int = int(
+        os.getenv(
+            "RAG_TOP_K",
+            os.getenv("RAG_RETRIEVAL_TOP_K", str(DEFAULT_RETRIEVAL_TOP_K)),
+        )
+    )
+    retrieval_mode: str = os.getenv("RAG_RETRIEVAL_MODE", DEFAULT_RETRIEVAL_MODE)
+    hybrid_top_k: int = int(
+        os.getenv("RAG_HYBRID_TOP_K", str(DEFAULT_CANDIDATE_TOP_K))
+    )
+    text_max_tokens: int = int(
+        os.getenv("RAG_TEXT_MAX_TOKENS", str(DEFAULT_TEXT_MAX_TOKENS))
+    )
+    thinking_token_budget: int = int(
+        os.getenv(
+            "RAG_THINKING_TOKEN_BUDGET", str(DEFAULT_THINKING_TOKEN_BUDGET)
+        )
+    )
+    sampling_top_k: int = int(
+        os.getenv("RAG_SAMPLING_TOP_K", str(DEFAULT_SAMPLING_TOP_K))
+    )
+    top_p: float = float(os.getenv("RAG_TOP_P", str(DEFAULT_TOP_P)))
+    temperature: float = float(
+        os.getenv("RAG_TEMPERATURE", str(DEFAULT_TEMPERATURE))
+    )
 
-    feishu_app_id: str = os.getenv("FEISHU_APP_ID", "")
-    feishu_app_secret: str = os.getenv("FEISHU_APP_SECRET", "")
-    feishu_verification_token: str = os.getenv("FEISHU_VERIFICATION_TOKEN", "")
-    feishu_base_url: str = os.getenv("FEISHU_BASE_URL", "https://open.feishu.cn")
-    feishu_require_mention: bool = get_env_bool("FEISHU_REQUIRE_MENTION", True)
-    feishu_reply_chunk_size: int = int(os.getenv("FEISHU_REPLY_CHUNK_SIZE", "3500"))
+    def build_generation_config(self) -> dict[str, Any]:
+        """Build the generation options shared by all answer paths."""
+        return build_generation_config(
+            top_k=self.sampling_top_k,
+            top_p=self.top_p,
+            temperature=self.temperature,
+            thinking_token_budget=self.thinking_token_budget,
+        )
 
     def as_rag_config(self) -> dict[str, Any]:
         return {
@@ -62,6 +114,7 @@ class ServiceConfig:
             "vllm_api_key": self.vllm_api_key,
             "embedding_endpoint": self.embedding_endpoint,
             "chat_endpoint": self.chat_endpoint,
+            "multimodal_endpoint": self.multimodal_endpoint,
             "rerank_endpoint": self.rerank_endpoint,
             "rerank_model": self.rerank_model,
             "rerank_enabled": self.rerank_enabled,
@@ -73,12 +126,7 @@ class ServiceConfig:
             "hybrid_top_k": self.hybrid_top_k,
             "multimodal_model_name": self.multimodal_model_name,
             "text_max_tokens": self.text_max_tokens,
-            "generation_config": build_generation_config(
-                top_k=self.sampling_top_k,
-                top_p=self.top_p,
-                temperature=self.temperature,
-                thinking_token_budget=self.thinking_token_budget,
-            ),
+            "generation_config": self.build_generation_config(),
         }
 
 
@@ -107,12 +155,6 @@ class RAGService:
         rerank_enabled: Optional[bool] = None,
     ) -> str:
         index = self.get_index()
-        generation_config = build_generation_config(
-            top_k=self.config.sampling_top_k,
-            top_p=self.config.top_p,
-            temperature=self.config.temperature,
-            thinking_token_budget=self.config.thinking_token_budget,
-        )
         response = query_with_multimodal(
             index=index,
             question=question,
@@ -121,7 +163,7 @@ class RAGService:
             chat_model=self.config.chat_model,
             multimodal_endpoint=self.config.multimodal_endpoint,
             multimodal_model_name=self.config.multimodal_model_name,
-            generation_config=generation_config,
+            generation_config=self.config.build_generation_config(),
             text_max_tokens=self.config.text_max_tokens,
             hybrid_top_k=self.config.hybrid_top_k,
             rerank_endpoint=self.config.rerank_endpoint,
@@ -132,6 +174,7 @@ class RAGService:
                 if rerank_enabled is None
                 else rerank_enabled
             ),
+            vllm_api_key=self.config.vllm_api_key,
             use_multimodal=use_multimodal,
         )
         print(

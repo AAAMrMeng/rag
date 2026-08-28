@@ -309,6 +309,7 @@ def init_config(args: Namespace) -> Dict[str, Any]:
         "vllm_api_key": args.vllm_api_key,
         "embedding_endpoint": args.embedding_endpoint,
         "chat_endpoint": args.chat_endpoint,
+        "multimodal_endpoint": args.multimodal_endpoint,
         "rerank_endpoint": args.rerank_endpoint,
         "rerank_model": args.rerank_model,
         "rerank_enabled": args.rerank,

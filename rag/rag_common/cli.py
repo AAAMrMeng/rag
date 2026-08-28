@@ -2,57 +2,81 @@
 
 import argparse
 
+from .defaults import (
+    DEFAULT_CANDIDATE_TOP_K,
+    DEFAULT_CHAT_ENDPOINT,
+    DEFAULT_CHAT_MODEL,
+    DEFAULT_CHUNK_OVERLAP,
+    DEFAULT_CHUNK_SIZE,
+    DEFAULT_DB_PATH,
+    DEFAULT_EMBEDDING_ENDPOINT,
+    DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_EMBEDDING_TOKENIZER,
+    DEFAULT_MULTIMODAL_ENDPOINT,
+    DEFAULT_MULTIMODAL_MODEL,
+    DEFAULT_RERANK_ENDPOINT,
+    DEFAULT_RERANK_MODEL,
+    DEFAULT_RETRIEVAL_MODE,
+    DEFAULT_RETRIEVAL_TOP_K,
+    DEFAULT_SAMPLING_TOP_K,
+    DEFAULT_TEMPERATURE,
+    DEFAULT_TEXT_MAX_TOKENS,
+    DEFAULT_THINKING_TOKEN_BUDGET,
+    DEFAULT_TOP_P,
+    DEFAULT_VLLM_API_KEY,
+)
+
 
 def add_common_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     """Add model, Milvus, chunking, retrieval, and generation options."""
     parser.add_argument(
         "--multimodal-endpoint",
-        default="http://localhost:8002/v1",
+        default=DEFAULT_MULTIMODAL_ENDPOINT,
         help="vLLM multi-modal service endpoint (for image description)",
     )
     parser.add_argument(
         "--multimodal-model-name",
-        default="/data/zirui/models--nvidia--Qwen3.6-35B-A3B-NVFP4",
+        default=DEFAULT_MULTIMODAL_MODEL,
         help="Model name for multimodal service",
     )
     parser.add_argument(
         "--embedding-model",
-        default="models--BAAI--bge-m3",
+        default=DEFAULT_EMBEDDING_MODEL,
         help="Served model name for embeddings",
     )
     parser.add_argument(
         "--embedding-tokenizer",
-        default="/data/zirui/models--BAAI--bge-m3",
+        default=DEFAULT_EMBEDDING_TOKENIZER,
         help="Local embedding tokenizer path used for safe token splitting",
     )
     parser.add_argument(
         "--chat-model",
-        default="/data/zirui/models--nvidia--Qwen3.6-35B-A3B-NVFP4",
+        default=DEFAULT_CHAT_MODEL,
         help="Model name for chat",
     )
     parser.add_argument(
         "--vllm-api-key",
-        default="EMPTY",
+        default=DEFAULT_VLLM_API_KEY,
         help="API key for vLLM compatible services",
     )
     parser.add_argument(
         "--embedding-endpoint",
-        default="http://localhost:8000/v1",
+        default=DEFAULT_EMBEDDING_ENDPOINT,
         help="Base URL for embedding service",
     )
     parser.add_argument(
         "--chat-endpoint",
-        default="http://localhost:8002/v1",
+        default=DEFAULT_CHAT_ENDPOINT,
         help="Base URL for chat service",
     )
     parser.add_argument(
         "--rerank-endpoint",
-        default="http://localhost:8001/v1",
+        default=DEFAULT_RERANK_ENDPOINT,
         help="Base URL for the vLLM rerank service",
     )
     parser.add_argument(
         "--rerank-model",
-        default="models--BAAI--bge-reranker-v2-m3",
+        default=DEFAULT_RERANK_MODEL,
         help="Served model name for reranking",
     )
     parser.add_argument(
@@ -63,21 +87,21 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     )
     parser.add_argument(
         "--db-path",
-        default="./milvus_doc.db",
+        default=DEFAULT_DB_PATH,
         help="Path to Milvus database",
     )
     parser.add_argument(
         "-c",
         "--chunk-size",
         type=int,
-        default=1000,
+        default=DEFAULT_CHUNK_SIZE,
         help="Chunk size for document splitting",
     )
     parser.add_argument(
         "-o",
         "--chunk-overlap",
         type=int,
-        default=200,
+        default=DEFAULT_CHUNK_OVERLAP,
         help="Chunk overlap for document splitting",
     )
     parser.add_argument(
@@ -86,13 +110,13 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--retrieval-top-k",
         dest="retrieval_top_k",
         type=int,
-        default=3,
+        default=DEFAULT_RETRIEVAL_TOP_K,
         help="Number of reranked results used for answer synthesis",
     )
     parser.add_argument(
         "--retrieval-mode",
         choices=("dense", "sparse", "hybrid"),
-        default="hybrid",
+        default=DEFAULT_RETRIEVAL_MODE,
         help="Retrieval mode: dense vectors, BM25 sparse, or RRF hybrid",
     )
     parser.add_argument(
@@ -100,37 +124,37 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--hybrid-top-k",
         dest="hybrid_top_k",
         type=int,
-        default=20,
+        default=DEFAULT_CANDIDATE_TOP_K,
         help="Number of candidates sent to the reranker in any retrieval mode",
     )
     parser.add_argument(
         "--sampling-top-k",
         type=int,
-        default=20,
+        default=DEFAULT_SAMPLING_TOP_K,
         help="Shared sampling top-k for all model generation calls",
     )
     parser.add_argument(
         "--top-p",
         type=float,
-        default=0.9,
+        default=DEFAULT_TOP_P,
         help="Shared sampling top-p for all model generation calls",
     )
     parser.add_argument(
         "--temperature",
         type=float,
-        default=0.0,
+        default=DEFAULT_TEMPERATURE,
         help="Shared temperature for all model generation calls",
     )
     parser.add_argument(
         "--text-max-tokens",
         type=int,
-        default=20480,
-        help="Max output tokens for the text-only LLM path",
+        default=DEFAULT_TEXT_MAX_TOKENS,
+        help="Shared max output tokens for text and multimodal answer generation",
     )
     parser.add_argument(
         "--thinking-token-budget",
         type=int,
-        default=1024,
+        default=DEFAULT_THINKING_TOKEN_BUDGET,
         help="Max thinking/reasoning tokens to allow per generation request",
     )
     return parser

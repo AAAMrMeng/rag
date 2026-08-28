@@ -1,0 +1,363 @@
+"""Text and multimodal answer synthesis for retrieved evidence."""
+
+import base64
+import json
+from io import BytesIO
+from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+from PIL import Image
+from llama_index.core import VectorStoreIndex
+from llama_index.core.schema import NodeWithScore
+
+from rag_common import apply_generation_config, log_message, parse_image_paths, preview_text
+
+from .constants import (
+    DEFAULT_HYBRID_TOP_K,
+    DEFAULT_RERANK_ENDPOINT,
+    DEFAULT_RERANK_MODEL,
+    DEFAULT_RETRIEVAL_MODE,
+    DIRECT_CHAT_SYSTEM_PROMPT,
+)
+from .api_client import api_headers, api_url
+from .retriever import retrieve_and_rerank
+from .routing import classify_query_route
+
+
+def _request_text_answer(
+    question: str,
+    chat_endpoint: str,
+    chat_model: str,
+    generation_config: Dict[str, Any],
+    text_max_tokens: int,
+    text_context: str = "",
+    system_prompt: Optional[str] = None,
+    enable_thinking: bool = True,
+    vllm_api_key: str = "EMPTY",
+) -> str:
+    """Request a text answer from the configured chat service."""
+    prompt = (
+        "You are a retrieval-augmented assistant. Answer the user's question using the "
+        "provided context. If the context is insufficient, say so explicitly. Keep the "
+        "answer grounded in the retrieved content.\n\n"
+        f"Context:\n{text_context}\n\nQuestion: {question}"
+        if text_context
+        else question
+    )
+    messages = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": prompt})
+    payload = apply_generation_config(
+        {
+            "model": chat_model,
+            "messages": messages,
+            "max_tokens": text_max_tokens,
+            "chat_template_kwargs": {"enable_thinking": enable_thinking},
+        },
+        generation_config,
+        include_thinking_budget=enable_thinking,
+    )
+    response = requests.post(
+        api_url(chat_endpoint, "chat/completions"),
+        json=payload,
+        headers=api_headers(vllm_api_key),
+        timeout=None,
+    )
+    if response.status_code != 200:
+        raise RuntimeError(
+            f"Text-only request failed: {response.status_code} {response.text}"
+        )
+
+    data = response.json()
+    choices = data.get("choices") or []
+    if not choices:
+        raise ValueError(
+            "Text-only response missing choices: "
+            f"{preview_text(json.dumps(data, ensure_ascii=False), 240)}"
+        )
+
+    message = choices[0].get("message") or {}
+    content = message.get("content")
+    if isinstance(content, str):
+        content = content.strip()
+        if content:
+            return content
+    elif isinstance(content, list):
+        text_parts = [
+            item["text"].strip()
+            for item in content
+            if isinstance(item, dict)
+            and item.get("type") == "text"
+            and isinstance(item.get("text"), str)
+            and item["text"].strip()
+        ]
+        if text_parts:
+            return "\n".join(text_parts)
+
+    finish_reason = choices[0].get("finish_reason")
+    refusal = message.get("refusal")
+    reasoning = message.get("reasoning_content")
+    raise ValueError(
+        "Text-only response contained no usable text. "
+        f"finish_reason={finish_reason!r}, refusal={refusal!r}, "
+        f"reasoning_present={bool(reasoning)}, "
+        f"response={preview_text(json.dumps(data, ensure_ascii=False), 240)}"
+    )
+
+
+def _request_direct_answer(
+    question: str,
+    chat_endpoint: str,
+    chat_model: str,
+    generation_config: Dict[str, Any],
+    text_max_tokens: int,
+    vllm_api_key: str,
+) -> str:
+    """Answer a query that the router marked as non-technical."""
+    log_message("INFO", "Skipping retrieval for a non-technical query.")
+    return _request_text_answer(
+        question=question,
+        chat_endpoint=chat_endpoint,
+        chat_model=chat_model,
+        generation_config=generation_config,
+        text_max_tokens=text_max_tokens,
+        system_prompt=DIRECT_CHAT_SYSTEM_PROMPT,
+        enable_thinking=False,
+        vllm_api_key=vllm_api_key,
+    )
+
+
+def _collect_evidence(
+    nodes: List[NodeWithScore],
+    result_label: str,
+    max_images: int,
+) -> Tuple[str, List[str]]:
+    """Log selected nodes and collect their text and unique image paths."""
+    text_context_parts = []
+    image_paths = []
+    for position, node in enumerate(nodes, start=1):
+        text_context_parts.append(node.text)
+        metadata = node.node.metadata
+        node_image_paths = parse_image_paths(metadata.get("image_paths", "[]"))
+        image_paths.extend(node_image_paths)
+        source_file = metadata.get("source_file", "unknown")
+        node_type = metadata.get("type", "unknown")
+        score = node.score
+        score_text = f"{score:.6f}" if isinstance(score, (int, float)) else "None"
+        log_message(
+            "HIT",
+            f"#{position} {result_label}_score={score_text} type={node_type} "
+            f"images={len(node_image_paths)} source={source_file}",
+        )
+        print(f"      preview: {preview_text(node.text)}")
+
+    unique_paths = list(dict.fromkeys(image_paths))[:max_images]
+    log_message(
+        "INFO",
+        f"Collected {len(unique_paths)} unique image(s) for answer synthesis.",
+    )
+    return "\n\n".join(text_context_parts), unique_paths
+
+
+def _encode_images(image_paths: List[str]) -> List[str]:
+    """Encode readable images as JPEG data URLs for an OpenAI-style request."""
+    image_urls = []
+    for image_path in image_paths:
+        try:
+            with Image.open(image_path) as image:
+                if image.mode != "RGB":
+                    image = image.convert("RGB")
+                buffered = BytesIO()
+                image.save(buffered, format="JPEG")
+                image_base64 = base64.b64encode(buffered.getvalue()).decode("utf-8")
+                image_urls.append(f"data:image/jpeg;base64,{image_base64}")
+        except Exception as exc:
+            log_message("WARN", f"Failed to encode image {image_path}: {exc}")
+    return image_urls
+
+
+def query_with_llm(
+    index: VectorStoreIndex,
+    question: str,
+    top_k: int,
+    chat_endpoint: str,
+    chat_model: str,
+    generation_config: Dict[str, Any],
+    text_max_tokens: int,
+    text_context: Optional[str] = None,
+    hybrid_top_k: int = DEFAULT_HYBRID_TOP_K,
+    rerank_endpoint: str = DEFAULT_RERANK_ENDPOINT,
+    rerank_model: str = DEFAULT_RERANK_MODEL,
+    retrieval_mode: str = DEFAULT_RETRIEVAL_MODE,
+    rerank_enabled: bool = True,
+    system_prompt: Optional[str] = None,
+    enable_thinking: bool = True,
+    vllm_api_key: str = "EMPTY",
+) -> str:
+    """Answer a question through the text-only model path."""
+    if text_context is None:
+        route = classify_query_route(
+            question=question,
+            chat_endpoint=chat_endpoint,
+            chat_model=chat_model,
+            vllm_api_key=vllm_api_key,
+        )
+        if route == "DIRECT":
+            return _request_direct_answer(
+                question,
+                chat_endpoint,
+                chat_model,
+                generation_config,
+                text_max_tokens,
+                vllm_api_key,
+            )
+        nodes = retrieve_and_rerank(
+            index=index,
+            question=question,
+            retrieval_top_k=top_k,
+            hybrid_top_k=hybrid_top_k,
+            rerank_endpoint=rerank_endpoint,
+            rerank_model=rerank_model,
+            retrieval_mode=retrieval_mode,
+            rerank_enabled=rerank_enabled,
+            vllm_api_key=vllm_api_key,
+        )
+        text_context = "\n\n".join(node.text for node in nodes)
+
+    return _request_text_answer(
+        question=question,
+        chat_endpoint=chat_endpoint,
+        chat_model=chat_model,
+        generation_config=generation_config,
+        text_max_tokens=text_max_tokens,
+        text_context=text_context,
+        system_prompt=system_prompt,
+        enable_thinking=enable_thinking,
+        vllm_api_key=vllm_api_key,
+    )
+
+
+def query_with_multimodal(
+    index: VectorStoreIndex,
+    question: str,
+    retrieval_top_k: int,
+    chat_endpoint: str,
+    chat_model: str,
+    multimodal_endpoint: str,
+    multimodal_model_name: str,
+    generation_config: Dict[str, Any],
+    text_max_tokens: int,
+    max_images: int = 10,
+    use_multimodal: bool = True,
+    hybrid_top_k: int = DEFAULT_HYBRID_TOP_K,
+    rerank_endpoint: str = DEFAULT_RERANK_ENDPOINT,
+    rerank_model: str = DEFAULT_RERANK_MODEL,
+    retrieval_mode: str = DEFAULT_RETRIEVAL_MODE,
+    rerank_enabled: bool = True,
+    vllm_api_key: str = "EMPTY",
+) -> str:
+    """Retrieve selected evidence and synthesize a multimodal or text answer."""
+    route = classify_query_route(
+        question=question,
+        chat_endpoint=chat_endpoint,
+        chat_model=chat_model,
+        vllm_api_key=vllm_api_key,
+    )
+    if route == "DIRECT":
+        return _request_direct_answer(
+            question,
+            chat_endpoint,
+            chat_model,
+            generation_config,
+            text_max_tokens,
+            vllm_api_key,
+        )
+
+    nodes = retrieve_and_rerank(
+        index=index,
+        question=question,
+        retrieval_top_k=retrieval_top_k,
+        hybrid_top_k=hybrid_top_k,
+        rerank_endpoint=rerank_endpoint,
+        rerank_model=rerank_model,
+        retrieval_mode=retrieval_mode,
+        rerank_enabled=rerank_enabled,
+        vllm_api_key=vllm_api_key,
+    )
+
+    result_label = "reranked" if rerank_enabled else retrieval_mode
+    log_message(
+        "INFO",
+        f"Using {len(nodes)} {result_label} node(s) for answer synthesis.",
+    )
+    text_context, image_paths = _collect_evidence(nodes, result_label, max_images)
+
+    def request_text_fallback() -> str:
+        return _request_text_answer(
+            question=question,
+            chat_endpoint=chat_endpoint,
+            chat_model=chat_model,
+            generation_config=generation_config,
+            text_max_tokens=text_max_tokens,
+            text_context=text_context,
+            vllm_api_key=vllm_api_key,
+        )
+
+    if not image_paths or not use_multimodal:
+        log_message("INFO", "Using text-only answer path.")
+        return request_text_fallback()
+
+    log_message(
+        "INFO",
+        f"Using multimodal answer path with {len(image_paths)} image(s).",
+    )
+    image_urls = _encode_images(image_paths)
+    if not image_urls:
+        log_message(
+            "WARN",
+            "No images encoded successfully; falling back to text-only LLM.",
+        )
+        return request_text_fallback()
+
+    content = [
+        {"type": "image_url", "image_url": {"url": image_url}}
+        for image_url in image_urls
+    ]
+    prompt = (
+        "You are a retrieval-augmented multimodal assistant. Answer the user's question "
+        "using the provided text context and images. If the provided evidence is "
+        "insufficient, say so explicitly. Keep the answer grounded in the retrieved "
+        "content and visual evidence.\n\n"
+        f"Context:\n{text_context}\n\nQuestion: {question}"
+        if text_context
+        else (
+            "You are a retrieval-augmented multimodal assistant. Answer the user's "
+            "question using the provided images. If the provided evidence is "
+            "insufficient, say so explicitly. Keep the answer grounded in the visual "
+            f"evidence.\n\nQuestion: {question}"
+        )
+    )
+    content.append({"type": "text", "text": prompt})
+    payload = apply_generation_config(
+        {
+            "model": multimodal_model_name,
+            "messages": [{"role": "user", "content": content}],
+            "max_tokens": text_max_tokens,
+            "chat_template_kwargs": {"enable_thinking": True},
+        },
+        generation_config,
+    )
+    try:
+        response = requests.post(
+            api_url(multimodal_endpoint, "chat/completions"),
+            json=payload,
+            headers=api_headers(vllm_api_key),
+            timeout=None,
+        )
+        if response.status_code == 200:
+            return response.json()["choices"][0]["message"]["content"].strip()
+        log_message("WARN", f"Multimodal request failed: {response.text}")
+    except Exception as exc:
+        log_message("WARN", f"Multimodal request error: {exc}")
+    return request_text_fallback()
