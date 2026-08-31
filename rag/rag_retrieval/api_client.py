@@ -1,16 +1,5 @@
-"""Small helpers for OpenAI-compatible HTTP services."""
+"""Compatibility exports for shared OpenAI-compatible API helpers."""
 
-from typing import Dict
+from rag_common.api_client import api_headers, api_url, chat_response_text
 
-
-def api_url(base_url: str, path: str) -> str:
-    """Join an API base URL and endpoint path without duplicate slashes."""
-    return f"{base_url.rstrip('/')}/{path.lstrip('/')}"
-
-
-def api_headers(api_key: str) -> Dict[str, str]:
-    """Build authentication headers for vLLM-compatible APIs."""
-    normalized_key = api_key.strip()
-    if not normalized_key:
-        return {}
-    return {"Authorization": f"Bearer {normalized_key}"}
+__all__ = ["api_headers", "api_url", "chat_response_text"]

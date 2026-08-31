@@ -10,8 +10,6 @@ from rag_common.defaults import (
     DEFAULT_CANDIDATE_TOP_K,
     DEFAULT_CHAT_ENDPOINT,
     DEFAULT_CHAT_MODEL,
-    DEFAULT_CHUNK_OVERLAP,
-    DEFAULT_CHUNK_SIZE,
     DEFAULT_DB_PATH,
     DEFAULT_EMBEDDING_ENDPOINT,
     DEFAULT_EMBEDDING_MODEL,
@@ -67,10 +65,6 @@ class ServiceConfig:
     rerank_model: str = os.getenv("RAG_RERANK_MODEL", DEFAULT_RERANK_MODEL)
     rerank_enabled: bool = get_env_bool("RAG_RERANK_ENABLED", True)
     db_path: str = os.getenv("RAG_DB_PATH", DEFAULT_DB_PATH)
-    chunk_size: int = int(os.getenv("RAG_CHUNK_SIZE", str(DEFAULT_CHUNK_SIZE)))
-    chunk_overlap: int = int(
-        os.getenv("RAG_CHUNK_OVERLAP", str(DEFAULT_CHUNK_OVERLAP))
-    )
     retrieval_top_k: int = int(
         os.getenv(
             "RAG_TOP_K",
@@ -106,27 +100,14 @@ class ServiceConfig:
             thinking_token_budget=self.thinking_token_budget,
         )
 
-    def as_rag_config(self) -> dict[str, Any]:
+    def as_index_config(self) -> dict[str, Any]:
+        """Return only the settings required to load the existing index."""
         return {
             "embedding_model": self.embedding_model,
             "embedding_tokenizer": self.embedding_tokenizer,
-            "chat_model": self.chat_model,
             "vllm_api_key": self.vllm_api_key,
             "embedding_endpoint": self.embedding_endpoint,
-            "chat_endpoint": self.chat_endpoint,
-            "multimodal_endpoint": self.multimodal_endpoint,
-            "rerank_endpoint": self.rerank_endpoint,
-            "rerank_model": self.rerank_model,
-            "rerank_enabled": self.rerank_enabled,
             "db_path": self.db_path,
-            "chunk_size": self.chunk_size,
-            "chunk_overlap": self.chunk_overlap,
-            "retrieval_top_k": self.retrieval_top_k,
-            "retrieval_mode": self.retrieval_mode,
-            "hybrid_top_k": self.hybrid_top_k,
-            "multimodal_model_name": self.multimodal_model_name,
-            "text_max_tokens": self.text_max_tokens,
-            "generation_config": self.build_generation_config(),
         }
 
 
@@ -137,7 +118,7 @@ class RAGService:
         self._lock = threading.Lock()
 
     def _build_index(self) -> VectorStoreIndex:
-        return load_hybrid_index(self.config.as_rag_config())
+        return load_hybrid_index(self.config.as_index_config())
 
     def get_index(self) -> VectorStoreIndex:
         if self._index is None:
@@ -158,7 +139,11 @@ class RAGService:
         response = query_with_multimodal(
             index=index,
             question=question,
-            retrieval_top_k=retrieval_top_k or self.config.retrieval_top_k,
+            retrieval_top_k=(
+                self.config.retrieval_top_k
+                if retrieval_top_k is None
+                else retrieval_top_k
+            ),
             chat_endpoint=self.config.chat_endpoint,
             chat_model=self.config.chat_model,
             multimodal_endpoint=self.config.multimodal_endpoint,
@@ -168,7 +153,11 @@ class RAGService:
             hybrid_top_k=self.config.hybrid_top_k,
             rerank_endpoint=self.config.rerank_endpoint,
             rerank_model=self.config.rerank_model,
-            retrieval_mode=retrieval_mode or self.config.retrieval_mode,
+            retrieval_mode=(
+                self.config.retrieval_mode
+                if retrieval_mode is None
+                else retrieval_mode
+            ),
             rerank_enabled=(
                 self.config.rerank_enabled
                 if rerank_enabled is None

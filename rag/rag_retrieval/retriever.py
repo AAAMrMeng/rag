@@ -6,16 +6,11 @@ from typing import Any, Dict, List
 import requests
 from llama_index.core import VectorStoreIndex
 from llama_index.core.schema import NodeWithScore
-from llama_index.vector_stores.milvus import MilvusVectorStore
 
 from rag_common import (
     COLLECTION_NAME,
-    METADATA_FIELDS,
-    METADATA_FIELD_TYPES,
-    SPARSE_EMBEDDING_FIELD,
+    create_milvus_vector_store,
     ensure_metadata_schema,
-    get_bm25_function,
-    get_milvus_grpc_options,
     log_message,
     log_section,
     preview_text,
@@ -170,23 +165,11 @@ def retrieve_and_rerank(
 
 def load_hybrid_index(config: Dict[str, Any]) -> VectorStoreIndex:
     """Load the existing dense+BM25 Milvus collection."""
-    setup_models(config)
-    ensure_metadata_schema(config["db_path"], COLLECTION_NAME, overwrite=False)
-    vector_store = MilvusVectorStore(
-        uri=config["db_path"],
-        collection_name=COLLECTION_NAME,
+    setup_models(config, configure_transformations=False)
+    ensure_metadata_schema(config["db_path"], COLLECTION_NAME)
+    vector_store = create_milvus_vector_store(
+        config["db_path"],
         overwrite=False,
-        enable_dense=True,
-        enable_sparse=True,
-        sparse_embedding_field=SPARSE_EMBEDDING_FIELD,
-        sparse_embedding_function=get_bm25_function(),
-        hybrid_ranker="RRFRanker",
-        hybrid_ranker_params={"k": 60},
-        scalar_field_names=list(METADATA_FIELDS),
-        scalar_field_types=list(METADATA_FIELD_TYPES),
-        output_fields=list(METADATA_FIELDS),
-        use_async_client=False,
-        grpc_options=get_milvus_grpc_options(),
     )
 
     if hasattr(vector_store, "client") and hasattr(vector_store, "collection_name"):

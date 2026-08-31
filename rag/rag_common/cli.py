@@ -1,4 +1,4 @@
-"""Shared command-line options for the independent RAG modules."""
+"""Command-line option groups for independent RAG modules."""
 
 import argparse
 
@@ -27,12 +27,14 @@ from .defaults import (
 )
 
 
-def add_common_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
-    """Add model, Milvus, chunking, retrieval, and generation options."""
+def _add_shared_arguments(
+    parser: argparse.ArgumentParser,
+) -> argparse.ArgumentParser:
+    """Add model, endpoint, database, and generation options."""
     parser.add_argument(
         "--multimodal-endpoint",
         default=DEFAULT_MULTIMODAL_ENDPOINT,
-        help="vLLM multi-modal service endpoint (for image description)",
+        help="vLLM multimodal service endpoint",
     )
     parser.add_argument(
         "--multimodal-model-name",
@@ -50,11 +52,6 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         help="Local embedding tokenizer path used for safe token splitting",
     )
     parser.add_argument(
-        "--chat-model",
-        default=DEFAULT_CHAT_MODEL,
-        help="Model name for chat",
-    )
-    parser.add_argument(
         "--vllm-api-key",
         default=DEFAULT_VLLM_API_KEY,
         help="API key for vLLM compatible services",
@@ -63,6 +60,70 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "--embedding-endpoint",
         default=DEFAULT_EMBEDDING_ENDPOINT,
         help="Base URL for embedding service",
+    )
+    parser.add_argument(
+        "--db-path",
+        default=DEFAULT_DB_PATH,
+        help="Path to Milvus database",
+    )
+    parser.add_argument(
+        "--sampling-top-k",
+        type=int,
+        default=DEFAULT_SAMPLING_TOP_K,
+        help="Shared sampling top-k for model generation calls",
+    )
+    parser.add_argument(
+        "--top-p",
+        type=float,
+        default=DEFAULT_TOP_P,
+        help="Shared sampling top-p for model generation calls",
+    )
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=DEFAULT_TEMPERATURE,
+        help="Shared temperature for model generation calls",
+    )
+    parser.add_argument(
+        "--thinking-token-budget",
+        type=int,
+        default=DEFAULT_THINKING_TOKEN_BUDGET,
+        help="Max thinking/reasoning tokens to allow per generation request",
+    )
+    return parser
+
+
+def add_index_arguments(
+    parser: argparse.ArgumentParser,
+) -> argparse.ArgumentParser:
+    """Add only options consumed by index construction."""
+    _add_shared_arguments(parser)
+    parser.add_argument(
+        "-c",
+        "--chunk-size",
+        type=int,
+        default=DEFAULT_CHUNK_SIZE,
+        help="Chunk size for document splitting",
+    )
+    parser.add_argument(
+        "-o",
+        "--chunk-overlap",
+        type=int,
+        default=DEFAULT_CHUNK_OVERLAP,
+        help="Chunk overlap for document splitting",
+    )
+    return parser
+
+
+def add_common_arguments(
+    parser: argparse.ArgumentParser,
+) -> argparse.ArgumentParser:
+    """Add the complete option set consumed by retrieval workflows."""
+    _add_shared_arguments(parser)
+    parser.add_argument(
+        "--chat-model",
+        default=DEFAULT_CHAT_MODEL,
+        help="Model name for chat",
     )
     parser.add_argument(
         "--chat-endpoint",
@@ -84,25 +145,6 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         action=argparse.BooleanOptionalAction,
         default=True,
         help="Enable or disable cross-encoder reranking",
-    )
-    parser.add_argument(
-        "--db-path",
-        default=DEFAULT_DB_PATH,
-        help="Path to Milvus database",
-    )
-    parser.add_argument(
-        "-c",
-        "--chunk-size",
-        type=int,
-        default=DEFAULT_CHUNK_SIZE,
-        help="Chunk size for document splitting",
-    )
-    parser.add_argument(
-        "-o",
-        "--chunk-overlap",
-        type=int,
-        default=DEFAULT_CHUNK_OVERLAP,
-        help="Chunk overlap for document splitting",
     )
     parser.add_argument(
         "-k",
@@ -128,33 +170,9 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         help="Number of candidates sent to the reranker in any retrieval mode",
     )
     parser.add_argument(
-        "--sampling-top-k",
-        type=int,
-        default=DEFAULT_SAMPLING_TOP_K,
-        help="Shared sampling top-k for all model generation calls",
-    )
-    parser.add_argument(
-        "--top-p",
-        type=float,
-        default=DEFAULT_TOP_P,
-        help="Shared sampling top-p for all model generation calls",
-    )
-    parser.add_argument(
-        "--temperature",
-        type=float,
-        default=DEFAULT_TEMPERATURE,
-        help="Shared temperature for all model generation calls",
-    )
-    parser.add_argument(
         "--text-max-tokens",
         type=int,
         default=DEFAULT_TEXT_MAX_TOKENS,
         help="Shared max output tokens for text and multimodal answer generation",
-    )
-    parser.add_argument(
-        "--thinking-token-budget",
-        type=int,
-        default=DEFAULT_THINKING_TOKEN_BUDGET,
-        help="Max thinking/reasoning tokens to allow per generation request",
     )
     return parser

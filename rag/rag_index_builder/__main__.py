@@ -2,7 +2,7 @@
 
 import argparse
 
-from rag_common import add_common_arguments, init_config
+from rag_common import add_index_arguments, init_index_config
 
 from .workflow import build_index
 
@@ -11,7 +11,7 @@ def get_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Build a dense+BM25 Milvus index from Markdown and images",
     )
-    add_common_arguments(parser)
+    add_index_arguments(parser)
     parser.add_argument(
         "--rebuild",
         action="store_true",
@@ -37,7 +37,7 @@ def get_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = get_parser().parse_args()
-    build_index(args, init_config(args))
+    build_index(args, init_index_config(args))
 
 
 if __name__ == "__main__":

@@ -1,16 +1,18 @@
 """Text and multimodal answer synthesis for retrieved evidence."""
 
-import base64
-import json
-from io import BytesIO
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
-from PIL import Image
 from llama_index.core import VectorStoreIndex
 from llama_index.core.schema import NodeWithScore
 
-from rag_common import apply_generation_config, log_message, parse_image_paths, preview_text
+from rag_common import (
+    apply_generation_config,
+    encode_image_data_url,
+    log_message,
+    parse_image_paths,
+    preview_text,
+)
 
 from .constants import (
     DEFAULT_HYBRID_TOP_K,
@@ -19,7 +21,7 @@ from .constants import (
     DEFAULT_RETRIEVAL_MODE,
     DIRECT_CHAT_SYSTEM_PROMPT,
 )
-from .api_client import api_headers, api_url
+from .api_client import api_headers, api_url, chat_response_text
 from .retriever import retrieve_and_rerank
 from .routing import classify_query_route
 
@@ -69,41 +71,7 @@ def _request_text_answer(
             f"Text-only request failed: {response.status_code} {response.text}"
         )
 
-    data = response.json()
-    choices = data.get("choices") or []
-    if not choices:
-        raise ValueError(
-            "Text-only response missing choices: "
-            f"{preview_text(json.dumps(data, ensure_ascii=False), 240)}"
-        )
-
-    message = choices[0].get("message") or {}
-    content = message.get("content")
-    if isinstance(content, str):
-        content = content.strip()
-        if content:
-            return content
-    elif isinstance(content, list):
-        text_parts = [
-            item["text"].strip()
-            for item in content
-            if isinstance(item, dict)
-            and item.get("type") == "text"
-            and isinstance(item.get("text"), str)
-            and item["text"].strip()
-        ]
-        if text_parts:
-            return "\n".join(text_parts)
-
-    finish_reason = choices[0].get("finish_reason")
-    refusal = message.get("refusal")
-    reasoning = message.get("reasoning_content")
-    raise ValueError(
-        "Text-only response contained no usable text. "
-        f"finish_reason={finish_reason!r}, refusal={refusal!r}, "
-        f"reasoning_present={bool(reasoning)}, "
-        f"response={preview_text(json.dumps(data, ensure_ascii=False), 240)}"
-    )
+    return chat_response_text(response.json(), "Text-only")
 
 
 def _request_direct_answer(
@@ -165,13 +133,7 @@ def _encode_images(image_paths: List[str]) -> List[str]:
     image_urls = []
     for image_path in image_paths:
         try:
-            with Image.open(image_path) as image:
-                if image.mode != "RGB":
-                    image = image.convert("RGB")
-                buffered = BytesIO()
-                image.save(buffered, format="JPEG")
-                image_base64 = base64.b64encode(buffered.getvalue()).decode("utf-8")
-                image_urls.append(f"data:image/jpeg;base64,{image_base64}")
+            image_urls.append(encode_image_data_url(image_path))
         except Exception as exc:
             log_message("WARN", f"Failed to encode image {image_path}: {exc}")
     return image_urls
@@ -356,7 +318,7 @@ def query_with_multimodal(
             timeout=None,
         )
         if response.status_code == 200:
-            return response.json()["choices"][0]["message"]["content"].strip()
+            return chat_response_text(response.json(), "Multimodal")
         log_message("WARN", f"Multimodal request failed: {response.text}")
     except Exception as exc:
         log_message("WARN", f"Multimodal request error: {exc}")

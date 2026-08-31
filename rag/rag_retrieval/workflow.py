@@ -10,15 +10,6 @@ from llama_index.core import VectorStoreIndex
 
 from rag_common import log_message, log_section
 
-from .constants import (
-    DEFAULT_HYBRID_TOP_K,
-    DEFAULT_RERANK_ENDPOINT,
-    DEFAULT_RERANK_MODEL,
-    DEFAULT_RETRIEVAL_MODE,
-    DIRECT_CHAT_SYSTEM_PROMPT,
-    QUERY_ROUTER_SYSTEM_PROMPT,
-    RETRIEVAL_QUERY_MODES,
-)
 from .retriever import load_hybrid_index, rerank_nodes, retrieve_and_rerank
 from .routing import classify_query_route
 from .synthesis import query_with_llm, query_with_multimodal
