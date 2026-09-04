@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kbase-rag"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "llama-index-core>=0.12,<0.15",
+  "llama-index-embeddings-openai-like>=0.3,<0.5",
+  "llama-index-vector-stores-milvus>=1.1,<2",
+  "pillow>=10,<13",
+  "pymilvus>=2.6,<3",
+  "requests>=2.31,<3",
+  "tqdm>=4.66,<5",
+  "transformers>=4.45,<6",
+]
+
+[project.optional-dependencies]
+feishu = ["lark-oapi>=1.7.1,<2"]
+dev = ["ruff>=0.9", "pytest>=8", "mypy>=1.14"]
+
+[project.scripts]
+kbase-rag-index = "rag_index_builder.__main__:main"
+kbase-rag-query = "rag_retrieval.__main__:main"
+kbase-feishu-bot = "feishu_longconn_bot.__main__:main"
+
+[tool.setuptools]
+py-modules = ["rag_runtime", "build_qa_vector_index"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["rag_common*", "rag_index_builder*", "rag_retrieval*", "feishu_longconn_bot*"]

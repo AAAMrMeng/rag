@@ -3,6 +3,7 @@
 import argparse
 
 from rag_common import add_index_arguments, init_index_config
+from rag_common.defaults import DEFAULT_IMAGE_CACHE_PATH
 
 from .workflow import build_index
 
@@ -19,7 +20,7 @@ def get_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--cache-file",
-        default="./image_descriptions_cache.json",
+        default=DEFAULT_IMAGE_CACHE_PATH,
         help="Cache file for image descriptions",
     )
     source_group = parser.add_mutually_exclusive_group(required=False)
@@ -29,7 +30,7 @@ def get_parser() -> argparse.ArgumentParser:
     )
     source_group.add_argument(
         "--input-dir",
-        default="/data/zirui/Kbase/md",
+        default="/data/zirui/Kbase/md_cleaned",
         help="Path to directory containing Markdown files (recursive)",
     )
     return parser

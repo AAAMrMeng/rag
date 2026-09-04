@@ -27,6 +27,13 @@ def _env_int(name: str, default: int) -> int:
     return default if value is None else int(value)
 
 
+def _toml_bool(section: Mapping[str, Any], key: str, default: bool) -> bool:
+    value = section.get(key, default)
+    if not isinstance(value, bool):
+        raise ValueError(f"[feishu].{key} must be a TOML boolean.")
+    return value
+
+
 def _string_value(
     section: Mapping[str, Any],
     key: str,
@@ -52,6 +59,8 @@ class FeishuAppConfig:
     debug_full_message: bool = False
     reply_chunk_size: int = 3500
     dedup_ttl_seconds: int = 600
+    max_concurrent_requests: int = 2
+    send_retries: int = 3
 
     def validate(self) -> None:
         if not self.app_id:
@@ -68,6 +77,12 @@ class FeishuAppConfig:
             raise ValueError("reply_chunk_size must be greater than zero.")
         if self.dedup_ttl_seconds <= 0:
             raise ValueError("dedup_ttl_seconds must be greater than zero.")
+        if self.require_mention and not self.bot_name:
+            raise ValueError("bot_name is required when require_mention is true.")
+        if self.max_concurrent_requests <= 0:
+            raise ValueError("max_concurrent_requests must be greater than zero.")
+        if self.send_retries <= 0:
+            raise ValueError("send_retries must be greater than zero.")
 
 
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> FeishuAppConfig:
@@ -96,11 +111,11 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> FeishuAppConfig:
         ),
         require_mention=_env_bool(
             "FEISHU_REQUIRE_MENTION",
-            bool(section.get("require_mention", True)),
+            _toml_bool(section, "require_mention", True),
         ),
         debug_full_message=_env_bool(
             "FEISHU_DEBUG_FULL_MESSAGE",
-            bool(section.get("debug_full_message", False)),
+            _toml_bool(section, "debug_full_message", False),
         ),
         reply_chunk_size=_env_int(
             "FEISHU_REPLY_CHUNK_SIZE",
@@ -109,6 +124,14 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> FeishuAppConfig:
         dedup_ttl_seconds=_env_int(
             "FEISHU_DEDUP_TTL_SECONDS",
             int(section.get("dedup_ttl_seconds", 600)),
+        ),
+        max_concurrent_requests=_env_int(
+            "FEISHU_MAX_CONCURRENT_REQUESTS",
+            int(section.get("max_concurrent_requests", 2)),
+        ),
+        send_retries=_env_int(
+            "FEISHU_SEND_RETRIES",
+            int(section.get("send_retries", 3)),
         ),
     )
     config.validate()

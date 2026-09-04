@@ -114,12 +114,17 @@ done < "$cache_path"
 
 record_source() {
   local source_file=$1
-  local source_size source_mtime
+  local source_size source_mtime cache_tmp
   source_size=$(stat -c '%s' "$source_file") || return 1
   source_mtime=$(stat -c '%Y' "$source_file") || return 1
-  # One writer is used (request concurrency=1); each short append is immediate.
+  cache_tmp=$(mktemp "${cache_path}.XXXXXX") || return 1
+  awk -F '\t' -v source="$source_file" '$1 != source' "$cache_path" \
+    > "$cache_tmp" || { rm -f "$cache_tmp"; return 1; }
   printf '%s\t%s\t%s\n' \
-    "$source_file" "$source_size" "$source_mtime" >> "$cache_path"
+    "$source_file" "$source_size" "$source_mtime" >> "$cache_tmp" \
+    || { rm -f "$cache_tmp"; return 1; }
+  mv "$cache_tmp" "$cache_path" \
+    || { rm -f "$cache_tmp"; return 1; }
 }
 
 cleanup() {
@@ -230,14 +235,21 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     completed_stem=${BASH_REMATCH[1]}
     completed_source=${stem_to_source[$completed_stem]-}
     if [[ -n "$completed_source" ]]; then
-      record_source "$completed_source"
+      if ! record_source "$completed_source"; then
+        echo "ERROR: failed to update resume cache for: $completed_stem" >&2
+        exit 1
+      fi
       echo "Resume cache recorded: $completed_stem"
     else
       echo "WARNING: no source mapping for completed task: $completed_stem" >&2
     fi
   fi
 done
-status=${PIPESTATUS[0]}
+pipeline_status=("${PIPESTATUS[@]}")
+status=${pipeline_status[0]}
+if (( status == 0 && pipeline_status[1] != 0 )); then
+  status=${pipeline_status[1]}
+fi
 set -e
 
 echo "Finished:      $(date -Is)"

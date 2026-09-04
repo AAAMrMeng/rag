@@ -16,8 +16,12 @@ from rag_common.defaults import (
     DEFAULT_EMBEDDING_TOKENIZER,
     DEFAULT_MULTIMODAL_ENDPOINT,
     DEFAULT_MULTIMODAL_MODEL,
+    DEFAULT_NON_THINKING_TEMPERATURE,
+    DEFAULT_NON_THINKING_TOP_P,
+    DEFAULT_PRESENCE_PENALTY,
     DEFAULT_RERANK_ENDPOINT,
     DEFAULT_RERANK_MODEL,
+    DEFAULT_REPETITION_PENALTY,
     DEFAULT_RETRIEVAL_MODE,
     DEFAULT_RETRIEVAL_TOP_K,
     DEFAULT_SAMPLING_TOP_K,
@@ -27,7 +31,7 @@ from rag_common.defaults import (
     DEFAULT_TOP_P,
     DEFAULT_VLLM_API_KEY,
 )
-from rag_retrieval import load_hybrid_index, query_with_multimodal
+from rag_retrieval import classify_query_route, load_hybrid_index, query_with_multimodal
 
 
 def get_env_bool(name: str, default: bool) -> bool:
@@ -45,59 +49,148 @@ def get_env_bool(name: str, default: bool) -> bool:
 
 @dataclass
 class ServiceConfig:
-    embedding_model: str = os.getenv("RAG_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
-    embedding_tokenizer: str = os.getenv(
-        "RAG_EMBEDDING_TOKENIZER", DEFAULT_EMBEDDING_TOKENIZER
-    )
-    chat_model: str = os.getenv("RAG_CHAT_MODEL", DEFAULT_CHAT_MODEL)
-    multimodal_model_name: str = os.getenv(
-        "RAG_MULTIMODAL_MODEL", DEFAULT_MULTIMODAL_MODEL
-    )
-    vllm_api_key: str = os.getenv("RAG_VLLM_API_KEY", DEFAULT_VLLM_API_KEY)
-    embedding_endpoint: str = os.getenv(
-        "RAG_EMBEDDING_ENDPOINT", DEFAULT_EMBEDDING_ENDPOINT
-    )
-    chat_endpoint: str = os.getenv("RAG_CHAT_ENDPOINT", DEFAULT_CHAT_ENDPOINT)
-    multimodal_endpoint: str = os.getenv(
-        "RAG_MULTIMODAL_ENDPOINT", DEFAULT_MULTIMODAL_ENDPOINT
-    )
-    rerank_endpoint: str = os.getenv("RAG_RERANK_ENDPOINT", DEFAULT_RERANK_ENDPOINT)
-    rerank_model: str = os.getenv("RAG_RERANK_MODEL", DEFAULT_RERANK_MODEL)
-    rerank_enabled: bool = get_env_bool("RAG_RERANK_ENABLED", True)
-    db_path: str = os.getenv("RAG_DB_PATH", DEFAULT_DB_PATH)
-    retrieval_top_k: int = int(
-        os.getenv(
-            "RAG_TOP_K",
-            os.getenv("RAG_RETRIEVAL_TOP_K", str(DEFAULT_RETRIEVAL_TOP_K)),
+    embedding_model: str = DEFAULT_EMBEDDING_MODEL
+    embedding_tokenizer: str = DEFAULT_EMBEDDING_TOKENIZER
+    chat_model: str = DEFAULT_CHAT_MODEL
+    multimodal_model_name: str = DEFAULT_MULTIMODAL_MODEL
+    vllm_api_key: str = DEFAULT_VLLM_API_KEY
+    embedding_endpoint: str = DEFAULT_EMBEDDING_ENDPOINT
+    chat_endpoint: str = DEFAULT_CHAT_ENDPOINT
+    multimodal_endpoint: str = DEFAULT_MULTIMODAL_ENDPOINT
+    rerank_endpoint: str = DEFAULT_RERANK_ENDPOINT
+    rerank_model: str = DEFAULT_RERANK_MODEL
+    rerank_enabled: bool = True
+    preload_index: bool = True
+    db_path: str = DEFAULT_DB_PATH
+    retrieval_top_k: int = DEFAULT_RETRIEVAL_TOP_K
+    retrieval_mode: str = DEFAULT_RETRIEVAL_MODE
+    hybrid_top_k: int = DEFAULT_CANDIDATE_TOP_K
+    text_max_tokens: int = DEFAULT_TEXT_MAX_TOKENS
+    thinking_token_budget: int = DEFAULT_THINKING_TOKEN_BUDGET
+    sampling_top_k: int = DEFAULT_SAMPLING_TOP_K
+    top_p: float = DEFAULT_TOP_P
+    temperature: float = DEFAULT_TEMPERATURE
+    presence_penalty: float = DEFAULT_PRESENCE_PENALTY
+    repetition_penalty: float = DEFAULT_REPETITION_PENALTY
+    non_thinking_top_p: float = DEFAULT_NON_THINKING_TOP_P
+    non_thinking_temperature: float = DEFAULT_NON_THINKING_TEMPERATURE
+
+    @classmethod
+    def from_env(cls) -> "ServiceConfig":
+        """Read and convert environment variables at instance creation time."""
+        def env_int(name: str, default: int) -> int:
+            try:
+                return int(os.getenv(name, str(default)))
+            except ValueError as exc:
+                raise ValueError(f"{name} must be an integer.") from exc
+
+        def env_float(name: str, default: float) -> float:
+            try:
+                return float(os.getenv(name, str(default)))
+            except ValueError as exc:
+                raise ValueError(f"{name} must be a number.") from exc
+
+        legacy_top_k = os.getenv("RAG_TOP_K")
+        if legacy_top_k is not None:
+            try:
+                retrieval_top_k = int(legacy_top_k)
+            except ValueError as exc:
+                raise ValueError("RAG_TOP_K must be an integer.") from exc
+        else:
+            retrieval_top_k = env_int(
+                "RAG_RETRIEVAL_TOP_K", DEFAULT_RETRIEVAL_TOP_K
+            )
+        config = cls(
+            embedding_model=os.getenv("RAG_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
+            embedding_tokenizer=os.getenv(
+                "RAG_EMBEDDING_TOKENIZER", DEFAULT_EMBEDDING_TOKENIZER
+            ),
+            chat_model=os.getenv("RAG_CHAT_MODEL", DEFAULT_CHAT_MODEL),
+            multimodal_model_name=os.getenv(
+                "RAG_MULTIMODAL_MODEL", DEFAULT_MULTIMODAL_MODEL
+            ),
+            vllm_api_key=os.getenv("RAG_VLLM_API_KEY", DEFAULT_VLLM_API_KEY),
+            embedding_endpoint=os.getenv(
+                "RAG_EMBEDDING_ENDPOINT", DEFAULT_EMBEDDING_ENDPOINT
+            ),
+            chat_endpoint=os.getenv("RAG_CHAT_ENDPOINT", DEFAULT_CHAT_ENDPOINT),
+            multimodal_endpoint=os.getenv(
+                "RAG_MULTIMODAL_ENDPOINT", DEFAULT_MULTIMODAL_ENDPOINT
+            ),
+            rerank_endpoint=os.getenv("RAG_RERANK_ENDPOINT", DEFAULT_RERANK_ENDPOINT),
+            rerank_model=os.getenv("RAG_RERANK_MODEL", DEFAULT_RERANK_MODEL),
+            rerank_enabled=get_env_bool("RAG_RERANK_ENABLED", True),
+            preload_index=get_env_bool("RAG_PRELOAD_INDEX", True),
+            db_path=os.getenv("RAG_DB_PATH", DEFAULT_DB_PATH),
+            retrieval_top_k=retrieval_top_k,
+            retrieval_mode=os.getenv("RAG_RETRIEVAL_MODE", DEFAULT_RETRIEVAL_MODE),
+            hybrid_top_k=env_int("RAG_HYBRID_TOP_K", DEFAULT_CANDIDATE_TOP_K),
+            text_max_tokens=env_int("RAG_TEXT_MAX_TOKENS", DEFAULT_TEXT_MAX_TOKENS),
+            thinking_token_budget=env_int(
+                "RAG_THINKING_TOKEN_BUDGET", DEFAULT_THINKING_TOKEN_BUDGET
+            ),
+            sampling_top_k=env_int("RAG_SAMPLING_TOP_K", DEFAULT_SAMPLING_TOP_K),
+            top_p=env_float("RAG_TOP_P", DEFAULT_TOP_P),
+            temperature=env_float("RAG_TEMPERATURE", DEFAULT_TEMPERATURE),
+            presence_penalty=env_float(
+                "RAG_PRESENCE_PENALTY", DEFAULT_PRESENCE_PENALTY
+            ),
+            repetition_penalty=env_float(
+                "RAG_REPETITION_PENALTY", DEFAULT_REPETITION_PENALTY
+            ),
+            non_thinking_top_p=env_float(
+                "RAG_NON_THINKING_TOP_P", DEFAULT_NON_THINKING_TOP_P
+            ),
+            non_thinking_temperature=env_float(
+                "RAG_NON_THINKING_TEMPERATURE", DEFAULT_NON_THINKING_TEMPERATURE
+            ),
         )
-    )
-    retrieval_mode: str = os.getenv("RAG_RETRIEVAL_MODE", DEFAULT_RETRIEVAL_MODE)
-    hybrid_top_k: int = int(
-        os.getenv("RAG_HYBRID_TOP_K", str(DEFAULT_CANDIDATE_TOP_K))
-    )
-    text_max_tokens: int = int(
-        os.getenv("RAG_TEXT_MAX_TOKENS", str(DEFAULT_TEXT_MAX_TOKENS))
-    )
-    thinking_token_budget: int = int(
-        os.getenv(
-            "RAG_THINKING_TOKEN_BUDGET", str(DEFAULT_THINKING_TOKEN_BUDGET)
-        )
-    )
-    sampling_top_k: int = int(
-        os.getenv("RAG_SAMPLING_TOP_K", str(DEFAULT_SAMPLING_TOP_K))
-    )
-    top_p: float = float(os.getenv("RAG_TOP_P", str(DEFAULT_TOP_P)))
-    temperature: float = float(
-        os.getenv("RAG_TEMPERATURE", str(DEFAULT_TEMPERATURE))
-    )
+        config.validate()
+        return config
+
+    def validate(self) -> None:
+        """Validate retrieval and generation settings before startup."""
+        if self.retrieval_mode not in {"dense", "sparse", "hybrid"}:
+            raise ValueError("retrieval_mode must be dense, sparse, or hybrid.")
+        if self.retrieval_top_k <= 0 or self.hybrid_top_k <= 0:
+            raise ValueError("retrieval top-k values must be greater than zero.")
+        if self.text_max_tokens <= 0:
+            raise ValueError("text_max_tokens must be greater than zero.")
+        if not 0 <= self.thinking_token_budget < self.text_max_tokens:
+            raise ValueError(
+                "thinking_token_budget must be non-negative and below text_max_tokens."
+            )
+        for name, endpoint in (
+            ("embedding_endpoint", self.embedding_endpoint),
+            ("chat_endpoint", self.chat_endpoint),
+            ("multimodal_endpoint", self.multimodal_endpoint),
+            ("rerank_endpoint", self.rerank_endpoint),
+        ):
+            if not endpoint.startswith(("http://", "https://")):
+                raise ValueError(f"{name} must be an HTTP(S) URL.")
+        self.build_generation_config()
+        self.build_non_thinking_generation_config()
 
     def build_generation_config(self) -> dict[str, Any]:
-        """Build the generation options shared by all answer paths."""
+        """Build generation options for thinking-enabled technical answers."""
         return build_generation_config(
             top_k=self.sampling_top_k,
             top_p=self.top_p,
             temperature=self.temperature,
             thinking_token_budget=self.thinking_token_budget,
+            presence_penalty=self.presence_penalty,
+            repetition_penalty=self.repetition_penalty,
+        )
+
+    def build_non_thinking_generation_config(self) -> dict[str, Any]:
+        """Build generation options for direct non-thinking answers."""
+        return build_generation_config(
+            top_k=self.sampling_top_k,
+            top_p=self.non_thinking_top_p,
+            temperature=self.non_thinking_temperature,
+            thinking_token_budget=None,
+            presence_penalty=self.presence_penalty,
+            repetition_penalty=self.repetition_penalty,
         )
 
     def as_index_config(self) -> dict[str, Any]:
@@ -135,7 +228,13 @@ class RAGService:
         retrieval_mode: Optional[str] = None,
         rerank_enabled: Optional[bool] = None,
     ) -> str:
-        index = self.get_index()
+        route = classify_query_route(
+            question=question,
+            chat_endpoint=self.config.chat_endpoint,
+            chat_model=self.config.chat_model,
+            vllm_api_key=self.config.vllm_api_key,
+        )
+        index = self.get_index() if route == "RETRIEVE" else None
         response = query_with_multimodal(
             index=index,
             question=question,
@@ -149,6 +248,9 @@ class RAGService:
             multimodal_endpoint=self.config.multimodal_endpoint,
             multimodal_model_name=self.config.multimodal_model_name,
             generation_config=self.config.build_generation_config(),
+            non_thinking_generation_config=(
+                self.config.build_non_thinking_generation_config()
+            ),
             text_max_tokens=self.config.text_max_tokens,
             hybrid_top_k=self.config.hybrid_top_k,
             rerank_endpoint=self.config.rerank_endpoint,
@@ -165,6 +267,7 @@ class RAGService:
             ),
             vllm_api_key=self.config.vllm_api_key,
             use_multimodal=use_multimodal,
+            route_override=route,
         )
         print(
             "[rag-runtime] raw response:",

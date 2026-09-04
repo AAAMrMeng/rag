@@ -3,22 +3,25 @@
 import json
 from typing import Any, Dict, List
 
-import requests
 from llama_index.core import VectorStoreIndex
 from llama_index.core.schema import NodeWithScore
 
 from rag_common import (
     COLLECTION_NAME,
+    api_headers,
+    api_url,
     create_milvus_vector_store,
+    configured_timeout,
     ensure_metadata_schema,
     log_message,
     log_section,
+    post_json,
     preview_text,
     setup_models,
 )
 
 from .constants import DEFAULT_RETRIEVAL_MODE, RETRIEVAL_QUERY_MODES
-from .api_client import api_headers, api_url
+from rag_common.defaults import DEFAULT_RERANK_TIMEOUT
 
 
 def rerank_nodes(
@@ -39,15 +42,18 @@ def rerank_nodes(
         "documents": [node.text for node in nodes],
         "top_n": min(top_n, len(nodes)),
     }
-    response = requests.post(
+    response = post_json(
         api_url(rerank_endpoint, "rerank"),
-        json=payload,
-        headers=api_headers(vllm_api_key),
-        timeout=None,
+        payload,
+        api_headers(vllm_api_key),
+        read_timeout=configured_timeout(
+            "RAG_RERANK_TIMEOUT", DEFAULT_RERANK_TIMEOUT
+        ),
     )
     if response.status_code != 200:
         raise RuntimeError(
-            f"Rerank request failed: {response.status_code} {response.text}"
+            f"Rerank request failed: {response.status_code} "
+            f"{preview_text(response.text, 240)}"
         )
 
     data = response.json()
@@ -146,20 +152,36 @@ def retrieve_and_rerank(
         )
         return selected_nodes
 
-    ranked_nodes = rerank_nodes(
-        question=question,
-        nodes=candidates,
-        rerank_endpoint=rerank_endpoint,
-        rerank_model=rerank_model,
-        top_n=retrieval_top_k,
-        vllm_api_key=vllm_api_key,
-    )
+    rerank_succeeded = True
+    try:
+        ranked_nodes = rerank_nodes(
+            question=question,
+            nodes=candidates,
+            rerank_endpoint=rerank_endpoint,
+            rerank_model=rerank_model,
+            top_n=retrieval_top_k,
+            vllm_api_key=vllm_api_key,
+        )
+    except Exception as exc:
+        rerank_succeeded = False
+        ranked_nodes = candidates[:retrieval_top_k]
+        log_message(
+            "WARN",
+            "Rerank failed; falling back to the original retrieval order: "
+            f"{type(exc).__name__}: {exc}",
+        )
     log_section("Rerank Summary")
-    log_message(
-        "INFO",
-        f"Reranked {len(candidates)} {retrieval_mode} candidate(s) and kept "
-        f"top {len(ranked_nodes)} result(s).",
-    )
+    if rerank_succeeded:
+        log_message(
+            "INFO",
+            f"Reranked {len(candidates)} {retrieval_mode} candidate(s) and kept "
+            f"top {len(ranked_nodes)} result(s).",
+        )
+    else:
+        log_message(
+            "INFO",
+            f"Using {len(ranked_nodes)} {retrieval_mode} result(s) after rerank fallback.",
+        )
     return ranked_nodes
 
 

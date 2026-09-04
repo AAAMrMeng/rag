@@ -7,3 +7,5 @@ require_mention = true
 debug_full_message = false
 reply_chunk_size = 3500
 dedup_ttl_seconds = 600
+max_concurrent_requests = 2
+send_retries = 3

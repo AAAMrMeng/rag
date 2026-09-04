@@ -33,11 +33,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     args = build_parser().parse_args()
     feishu_config = load_config(args.config)
-    rag_config = ServiceConfig()
+    rag_config = ServiceConfig.from_env()
 
     import_channel_class()
     check_feishu_credentials(feishu_config)
-    run_rag_preflight(rag_config)
+    run_rag_preflight(
+        rag_config,
+        require_index=rag_config.preload_index or args.check,
+    )
     if args.check:
         rag = RAGService(rag_config)
         print("[feishu-longconn][check] loading Milvus index...")

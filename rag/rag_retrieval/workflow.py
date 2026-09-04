@@ -30,6 +30,9 @@ def _query_from_config(
         multimodal_endpoint=config["multimodal_endpoint"],
         multimodal_model_name=config["multimodal_model_name"],
         generation_config=config["generation_config"],
+        non_thinking_generation_config=config.get(
+            "non_thinking_generation_config"
+        ),
         text_max_tokens=config["text_max_tokens"],
         hybrid_top_k=config["hybrid_top_k"],
         rerank_endpoint=config["rerank_endpoint"],

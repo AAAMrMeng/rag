@@ -9,8 +9,24 @@ from pymilvus import DataType, MilvusClient
 COLLECTION_NAME = "llamacollection"
 SPARSE_EMBEDDING_FIELD = "sparse_embedding"
 BM25_FUNCTION_NAME = "text_to_sparse_bm25"
-METADATA_FIELDS = ("source_file", "image_paths", "type")
-METADATA_FIELD_TYPES = (DataType.VARCHAR, DataType.VARCHAR, DataType.VARCHAR)
+METADATA_FIELDS = (
+    "source_file",
+    "source_fingerprint",
+    "image_paths",
+    "type",
+    "chunk_index",
+    "chunk_start",
+    "chunk_end",
+)
+METADATA_FIELD_TYPES = (
+    DataType.VARCHAR,
+    DataType.VARCHAR,
+    DataType.VARCHAR,
+    DataType.VARCHAR,
+    DataType.INT64,
+    DataType.INT64,
+    DataType.INT64,
+)
 MILVUS_GRPC_OPTIONS = {
     "grpc.keepalive_time_ms": 300_000,
     "grpc.keepalive_timeout_ms": 20_000,
@@ -50,6 +66,7 @@ def create_milvus_vector_store(
         "uri": db_path,
         "collection_name": COLLECTION_NAME,
         "overwrite": overwrite,
+        "upsert_mode": True,
         "enable_dense": True,
         "enable_sparse": True,
         "sparse_embedding_field": SPARSE_EMBEDDING_FIELD,

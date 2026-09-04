@@ -2,17 +2,23 @@
 
 from typing import Any, Dict, List, Optional, Tuple
 
-import requests
 from llama_index.core import VectorStoreIndex
 from llama_index.core.schema import NodeWithScore
+from requests import Response
 
 from rag_common import (
     apply_generation_config,
+    api_headers,
+    api_url,
+    chat_response_text,
+    configured_timeout,
     encode_image_data_url,
     log_message,
     parse_image_paths,
+    post_json,
     preview_text,
 )
+from rag_common.defaults import DEFAULT_GENERATION_TIMEOUT
 
 from .constants import (
     DEFAULT_HYBRID_TOP_K,
@@ -20,10 +26,42 @@ from .constants import (
     DEFAULT_RERANK_MODEL,
     DEFAULT_RETRIEVAL_MODE,
     DIRECT_CHAT_SYSTEM_PROMPT,
+    RAG_ANSWER_SYSTEM_PROMPT,
+    RAG_MULTIMODAL_SYSTEM_PROMPT,
 )
-from .api_client import api_headers, api_url, chat_response_text
+from .evidence import (
+    EvidenceChunk,
+    deduplicate_evidence,
+    merge_source_evidence,
+    prepare_evidence_chunk,
+)
 from .retriever import retrieve_and_rerank
 from .routing import classify_query_route
+
+
+NO_EVIDENCE_RESPONSE = "未在当前知识库中检索到足够信息，暂时无法基于文档回答该问题。"
+
+
+def _response_text(response: Response, label: str) -> str:
+    """Log completion termination metadata and extract its answer text."""
+    data = response.json()
+    choices = data.get("choices") if isinstance(data, dict) else None
+    first_choice = choices[0] if isinstance(choices, list) and choices else {}
+    finish_reason = (
+        first_choice.get("finish_reason")
+        if isinstance(first_choice, dict)
+        else None
+    )
+    usage = data.get("usage") if isinstance(data, dict) else None
+    completion_tokens = (
+        usage.get("completion_tokens") if isinstance(usage, dict) else None
+    )
+    log_message(
+        "GEN",
+        f"{label} finish_reason={finish_reason!r} "
+        f"completion_tokens={completion_tokens!r}.",
+    )
+    return chat_response_text(data, label)
 
 
 def _request_text_answer(
@@ -39,14 +77,14 @@ def _request_text_answer(
 ) -> str:
     """Request a text answer from the configured chat service."""
     prompt = (
-        "You are a retrieval-augmented assistant. Answer the user's question using the "
-        "provided context. If the context is insufficient, say so explicitly. Keep the "
-        "answer grounded in the retrieved content.\n\n"
-        f"Context:\n{text_context}\n\nQuestion: {question}"
+        f"<evidence>\n{text_context}\n</evidence>\n\n"
+        f"<question>\n{question}\n</question>"
         if text_context
         else question
     )
     messages = []
+    if system_prompt is None:
+        system_prompt = RAG_ANSWER_SYSTEM_PROMPT
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
     messages.append({"role": "user", "content": prompt})
@@ -60,18 +98,21 @@ def _request_text_answer(
         generation_config,
         include_thinking_budget=enable_thinking,
     )
-    response = requests.post(
+    response = post_json(
         api_url(chat_endpoint, "chat/completions"),
-        json=payload,
-        headers=api_headers(vllm_api_key),
-        timeout=None,
+        payload,
+        api_headers(vllm_api_key),
+        read_timeout=configured_timeout(
+            "RAG_GENERATION_TIMEOUT", DEFAULT_GENERATION_TIMEOUT
+        ),
     )
     if response.status_code != 200:
         raise RuntimeError(
-            f"Text-only request failed: {response.status_code} {response.text}"
+            f"Text-only request failed: {response.status_code} "
+            f"{preview_text(response.text, 240)}"
         )
 
-    return chat_response_text(response.json(), "Text-only")
+    return _response_text(response, "Text-only")
 
 
 def _request_direct_answer(
@@ -102,10 +143,9 @@ def _collect_evidence(
     max_images: int,
 ) -> Tuple[str, List[str]]:
     """Log selected nodes and collect their text and unique image paths."""
-    text_context_parts = []
+    evidence_chunks: List[EvidenceChunk] = []
     image_paths = []
     for position, node in enumerate(nodes, start=1):
-        text_context_parts.append(node.text)
         metadata = node.node.metadata
         node_image_paths = parse_image_paths(metadata.get("image_paths", "[]"))
         image_paths.extend(node_image_paths)
@@ -120,12 +160,41 @@ def _collect_evidence(
         )
         print(f"      preview: {preview_text(node.text)}")
 
+        evidence_chunks.append(
+            prepare_evidence_chunk(
+                source_file=source_file,
+                text=node.text,
+                chunk_index=metadata.get("chunk_index"),
+                chunk_start=metadata.get("chunk_start"),
+                chunk_end=metadata.get("chunk_end"),
+            )
+        )
+
+    deduplicated_chunks = deduplicate_evidence(evidence_chunks)
+    source_order: List[str] = []
+    source_parts: Dict[str, List[EvidenceChunk]] = {}
+    for chunk in deduplicated_chunks:
+        if chunk.source_file not in source_parts:
+            source_order.append(chunk.source_file)
+            source_parts[chunk.source_file] = []
+        source_parts[chunk.source_file].append(chunk)
+
+    text_context_parts: List[str] = []
+    for source_file in source_order:
+        text_context_parts.extend(merge_source_evidence(source_parts[source_file]))
+
     unique_paths = list(dict.fromkeys(image_paths))[:max_images]
     log_message(
         "INFO",
         f"Collected {len(unique_paths)} unique image(s) for answer synthesis.",
     )
-    return "\n\n".join(text_context_parts), unique_paths
+    text_context = "\n\n".join(text_context_parts)
+    log_message(
+        "INFO",
+        f"Prepared {len(text_context_parts)} non-overlapping context block(s) "
+        f"with {len(text_context)} character(s).",
+    )
+    return text_context, unique_paths
 
 
 def _encode_images(image_paths: List[str]) -> List[str]:
@@ -156,6 +225,7 @@ def query_with_llm(
     system_prompt: Optional[str] = None,
     enable_thinking: bool = True,
     vllm_api_key: str = "EMPTY",
+    non_thinking_generation_config: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Answer a question through the text-only model path."""
     if text_context is None:
@@ -170,7 +240,7 @@ def query_with_llm(
                 question,
                 chat_endpoint,
                 chat_model,
-                generation_config,
+                non_thinking_generation_config or generation_config,
                 text_max_tokens,
                 vllm_api_key,
             )
@@ -185,13 +255,21 @@ def query_with_llm(
             rerank_enabled=rerank_enabled,
             vllm_api_key=vllm_api_key,
         )
-        text_context = "\n\n".join(node.text for node in nodes)
+        if not nodes:
+            log_message("WARN", "No evidence was retrieved for the technical query.")
+            return NO_EVIDENCE_RESPONSE
+        result_label = "selected" if rerank_enabled else retrieval_mode
+        text_context, _ = _collect_evidence(nodes, result_label, max_images=0)
 
     return _request_text_answer(
         question=question,
         chat_endpoint=chat_endpoint,
         chat_model=chat_model,
-        generation_config=generation_config,
+        generation_config=(
+            generation_config
+            if enable_thinking
+            else non_thinking_generation_config or generation_config
+        ),
         text_max_tokens=text_max_tokens,
         text_context=text_context,
         system_prompt=system_prompt,
@@ -201,7 +279,7 @@ def query_with_llm(
 
 
 def query_with_multimodal(
-    index: VectorStoreIndex,
+    index: Optional[VectorStoreIndex],
     question: str,
     retrieval_top_k: int,
     chat_endpoint: str,
@@ -218,24 +296,30 @@ def query_with_multimodal(
     retrieval_mode: str = DEFAULT_RETRIEVAL_MODE,
     rerank_enabled: bool = True,
     vllm_api_key: str = "EMPTY",
+    non_thinking_generation_config: Optional[Dict[str, Any]] = None,
+    route_override: Optional[str] = None,
 ) -> str:
     """Retrieve selected evidence and synthesize a multimodal or text answer."""
-    route = classify_query_route(
+    route = route_override or classify_query_route(
         question=question,
         chat_endpoint=chat_endpoint,
         chat_model=chat_model,
         vllm_api_key=vllm_api_key,
     )
+    if route not in {"DIRECT", "RETRIEVE"}:
+        raise ValueError("route_override must be DIRECT or RETRIEVE.")
     if route == "DIRECT":
         return _request_direct_answer(
             question,
             chat_endpoint,
             chat_model,
-            generation_config,
+            non_thinking_generation_config or generation_config,
             text_max_tokens,
             vllm_api_key,
         )
 
+    if index is None:
+        raise ValueError("A loaded index is required for RETRIEVE queries.")
     nodes = retrieve_and_rerank(
         index=index,
         question=question,
@@ -247,8 +331,11 @@ def query_with_multimodal(
         rerank_enabled=rerank_enabled,
         vllm_api_key=vllm_api_key,
     )
+    if not nodes:
+        log_message("WARN", "No evidence was retrieved for the technical query.")
+        return NO_EVIDENCE_RESPONSE
 
-    result_label = "reranked" if rerank_enabled else retrieval_mode
+    result_label = "selected" if rerank_enabled else retrieval_mode
     log_message(
         "INFO",
         f"Using {len(nodes)} {result_label} node(s) for answer synthesis.",
@@ -287,39 +374,39 @@ def query_with_multimodal(
         for image_url in image_urls
     ]
     prompt = (
-        "You are a retrieval-augmented multimodal assistant. Answer the user's question "
-        "using the provided text context and images. If the provided evidence is "
-        "insufficient, say so explicitly. Keep the answer grounded in the retrieved "
-        "content and visual evidence.\n\n"
-        f"Context:\n{text_context}\n\nQuestion: {question}"
+        f"<evidence>\n{text_context}\n</evidence>\n\n"
+        f"<question>\n{question}\n</question>"
         if text_context
-        else (
-            "You are a retrieval-augmented multimodal assistant. Answer the user's "
-            "question using the provided images. If the provided evidence is "
-            "insufficient, say so explicitly. Keep the answer grounded in the visual "
-            f"evidence.\n\nQuestion: {question}"
-        )
+        else f"<question>\n{question}\n</question>"
     )
     content.append({"type": "text", "text": prompt})
     payload = apply_generation_config(
         {
             "model": multimodal_model_name,
-            "messages": [{"role": "user", "content": content}],
+            "messages": [
+                {"role": "system", "content": RAG_MULTIMODAL_SYSTEM_PROMPT},
+                {"role": "user", "content": content},
+            ],
             "max_tokens": text_max_tokens,
             "chat_template_kwargs": {"enable_thinking": True},
         },
         generation_config,
     )
     try:
-        response = requests.post(
+        response = post_json(
             api_url(multimodal_endpoint, "chat/completions"),
-            json=payload,
-            headers=api_headers(vllm_api_key),
-            timeout=None,
+            payload,
+            api_headers(vllm_api_key),
+            read_timeout=configured_timeout(
+                "RAG_GENERATION_TIMEOUT", DEFAULT_GENERATION_TIMEOUT
+            ),
         )
         if response.status_code == 200:
-            return chat_response_text(response.json(), "Multimodal")
-        log_message("WARN", f"Multimodal request failed: {response.text}")
+            return _response_text(response, "Multimodal")
+        log_message(
+            "WARN",
+            f"Multimodal request failed: {preview_text(response.text, 240)}",
+        )
     except Exception as exc:
         log_message("WARN", f"Multimodal request error: {exc}")
     return request_text_fallback()

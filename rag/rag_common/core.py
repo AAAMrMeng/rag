@@ -11,7 +11,12 @@ from .embedding import (
     setup_models,
     split_text_by_token_limit,
 )
-from .generation import apply_generation_config, build_generation_config
+from .generation import (
+    apply_generation_config,
+    build_generation_config,
+    validate_generation_config,
+)
+from .http import configured_timeout, post_json
 from .media import encode_image_data_url
 from .milvus import (
     BM25_FUNCTION_NAME,
@@ -28,10 +33,15 @@ from .milvus import (
     get_milvus_grpc_options,
 )
 from .state import (
+    file_sha256,
     get_processed_files_state,
+    image_description_cache_key,
+    load_index_state,
     load_cache,
     parse_image_paths,
+    prune_image_description_cache,
     save_cache,
+    save_index_state,
     save_processed_files_state,
     serialize_image_paths,
 )
@@ -63,8 +73,10 @@ __all__ = [
     "build_generation_config",
     "chat_response_text",
     "create_milvus_vector_store",
+    "configured_timeout",
     "encode_image_data_url",
     "ensure_metadata_schema",
+    "file_sha256",
     "fit_progress_desc",
     "get_bm25_function",
     "get_collection_field_names",
@@ -72,16 +84,22 @@ __all__ = [
     "get_milvus_connection_args",
     "get_milvus_grpc_options",
     "get_processed_files_state",
+    "image_description_cache_key",
     "init_config",
     "init_index_config",
     "load_cache",
+    "load_index_state",
     "log_message",
     "log_section",
     "parse_image_paths",
+    "post_json",
+    "prune_image_description_cache",
     "preview_text",
     "save_cache",
+    "save_index_state",
     "save_processed_files_state",
     "serialize_image_paths",
     "setup_models",
     "split_text_by_token_limit",
+    "validate_generation_config",
 ]

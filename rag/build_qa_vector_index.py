@@ -28,19 +28,30 @@ from rag_common import (
     get_collection_field_names,
     get_milvus_connection_args,
     load_cache,
+    image_description_cache_key,
     log_message,
     log_section,
+    prune_image_description_cache,
     save_cache,
     serialize_image_paths,
 )
 from rag_index_builder import generate_image_description
+from rag_index_builder.image_description import IMAGE_DESCRIPTION_PROMPT_VERSION
+from rag_common.defaults import (
+    DEFAULT_EMBEDDING_ENDPOINT,
+    DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_EMBEDDING_TOKENIZER,
+    DEFAULT_MULTIMODAL_ENDPOINT,
+    DEFAULT_MULTIMODAL_MODEL,
+    DEFAULT_NON_THINKING_TEMPERATURE,
+    DEFAULT_NON_THINKING_TOP_P,
+    DEFAULT_SAMPLING_TOP_K,
+    DEFAULT_VLLM_API_KEY,
+)
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 QA_COLLECTION_NAME = "qa_collection"
-DEFAULT_EMBEDDING_MODEL = "models--BAAI--bge-m3"
-DEFAULT_EMBEDDING_TOKENIZER = "/data/zirui/models--BAAI--bge-m3"
-DEFAULT_MULTIMODAL_MODEL = "/data/zirui/models--nvidia--Qwen3.6-35B-A3B-NVFP4"
 QA_METADATA_FIELDS = ("case_uid", "source_case_uids", "image_paths", "type")
 QA_METADATA_FIELD_TYPES = (
     DataType.VARCHAR,
@@ -122,6 +133,7 @@ def setup_qa_vector_store(args: Namespace, overwrite: bool) -> MilvusVectorStore
         dim=len(sample_emb),
         collection_name=args.qa_collection_name,
         overwrite=overwrite,
+        upsert_mode=True,
         scalar_field_names=list(QA_METADATA_FIELDS),
         scalar_field_types=list(QA_METADATA_FIELD_TYPES),
         output_fields=list(QA_METADATA_FIELDS),
@@ -141,9 +153,13 @@ def load_qa_cases(qa_json_path: str) -> List[Dict[str, Any]]:
 
 def collect_text_and_images(items: Iterable[Dict[str, Any]]) -> Tuple[str, List[str]]:
     """Split exported QA items into text content and image paths."""
+    if not isinstance(items, (list, tuple)):
+        raise ValueError("QA question and answer items must be lists.")
     text_parts: List[str] = []
     image_paths: List[str] = []
     for item in items:
+        if not isinstance(item, dict):
+            continue
         item_type = item.get("type")
         if item_type == "text":
             text = (item.get("text") or "").strip()
@@ -160,22 +176,41 @@ def describe_qa_image(
     image_path: str,
     args: Namespace,
     generation_config: Dict[str, Any],
-    description_cache: Dict[str, str],
+    description_cache: Dict[str, Any],
 ) -> str:
     """Generate or reuse a high-level image description for a QA image."""
-    if image_path in description_cache:
-        return description_cache[image_path]
+    cache_key = image_description_cache_key(
+        image_path,
+        args.multimodal_model_name,
+        IMAGE_DESCRIPTION_PROMPT_VERSION,
+        generation_config,
+    )
+    cached = description_cache.get(cache_key)
+    if (
+        isinstance(cached, dict)
+        and cached.get("status") == "success"
+        and isinstance(cached.get("description"), str)
+    ):
+        return cached["description"]
     try:
         desc = generate_image_description(
             image_path=image_path,
             api_endpoint=args.multimodal_endpoint,
             model_name=args.multimodal_model_name,
             generation_config=generation_config,
+            vllm_api_key=args.vllm_api_key,
         )
     except Exception as exc:  # noqa: BLE001
         log_message("WARN", f"Failed to describe QA image {image_path}: {exc}")
-        desc = "Image description unavailable"
-    description_cache[image_path] = desc
+        raise
+    else:
+        description_cache[cache_key] = {
+            "status": "success",
+            "description": desc,
+            "image_path": os.path.abspath(image_path),
+            "model": args.multimodal_model_name,
+            "prompt_version": IMAGE_DESCRIPTION_PROMPT_VERSION,
+        }
     return desc
 
 
@@ -184,7 +219,7 @@ def build_image_lines(
     image_paths: Sequence[str],
     args: Namespace,
     generation_config: Dict[str, Any],
-    description_cache: Dict[str, str],
+    description_cache: Dict[str, Any],
 ) -> Tuple[List[str], List[str]]:
     """Build image description lines and retain only existing image paths."""
     image_lines: List[str] = []
@@ -203,7 +238,7 @@ def build_qa_node(
     case: Dict[str, Any],
     args: Namespace,
     generation_config: Dict[str, Any],
-    description_cache: Dict[str, str],
+    description_cache: Dict[str, Any],
 ) -> TextNode | None:
     """Convert one cleaned QA case into a vector node."""
     case_uid = str(case.get("case_uid") or "").strip()
@@ -231,6 +266,10 @@ def build_qa_node(
 
     all_image_paths = question_existing_paths + answer_existing_paths
     image_lines = question_image_lines + answer_image_lines
+    if not question_text and not answer_text and not all_image_paths:
+        log_message("WARN", f"Skipping empty QA case: {case_uid}")
+        return None
+
     text = (
         f"case_uid: {case_uid}\n\n"
         f"question:\n{question_text}\n\n"
@@ -238,10 +277,6 @@ def build_qa_node(
         f"has_image: {bool(all_image_paths)}\n\n"
         f"images:\n" + "\n".join(image_lines)
     ).strip()
-    if not text:
-        log_message("WARN", f"Skipping empty QA case: {case_uid}")
-        return None
-
     return TextNode(
         id_=f"qa::{case_uid}",
         text=text,
@@ -269,7 +304,7 @@ def build_qa_index(args: Namespace) -> None:
         top_k=args.sampling_top_k,
         top_p=args.top_p,
         temperature=args.temperature,
-        thinking_token_budget=args.thinking_token_budget,
+        thinking_token_budget=None,
     )
 
     cases = load_qa_cases(args.qa_json_path)
@@ -292,6 +327,8 @@ def build_qa_index(args: Namespace) -> None:
     index = VectorStoreIndex([], storage_context=storage_context)
 
     description_cache = load_cache(args.qa_cache_file)
+    if prune_image_description_cache(description_cache):
+        save_cache(args.qa_cache_file, description_cache)
     nodes: List[TextNode] = []
     skipped_existing = 0
 
@@ -301,10 +338,21 @@ def build_qa_index(args: Namespace) -> None:
         dynamic_ncols=True,
     ):
         case_uid = str(case.get("case_uid") or "").strip()
-        if not args.rebuild_qa and case_uid in processed_case_uids:
+        if case_uid in processed_case_uids:
             skipped_existing += 1
             continue
-        node = build_qa_node(case, args, generation_config, description_cache)
+        try:
+            node = build_qa_node(
+                case, args, generation_config, description_cache
+            )
+        except Exception as exc:
+            log_message(
+                "ERROR",
+                f"Failed to prepare QA case {case_uid}: "
+                f"{type(exc).__name__}: {exc}",
+            )
+            save_cache(args.qa_cache_file, description_cache)
+            continue
         if node is None:
             continue
         nodes.append(node)
@@ -383,17 +431,17 @@ def get_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--embedding-endpoint",
-        default="http://localhost:8000/v1",
+        default=DEFAULT_EMBEDDING_ENDPOINT,
         help="Base URL for embedding service.",
     )
     parser.add_argument(
         "--vllm-api-key",
-        default="EMPTY",
+        default=DEFAULT_VLLM_API_KEY,
         help="API key for vLLM-compatible services.",
     )
     parser.add_argument(
         "--multimodal-endpoint",
-        default="http://localhost:8002/v1",
+        default=DEFAULT_MULTIMODAL_ENDPOINT,
         help="vLLM multimodal service endpoint for image descriptions.",
     )
     parser.add_argument(
@@ -404,26 +452,20 @@ def get_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sampling-top-k",
         type=int,
-        default=20,
+        default=DEFAULT_SAMPLING_TOP_K,
         help="Shared sampling top-k for image description calls.",
     )
     parser.add_argument(
         "--top-p",
         type=float,
-        default=0.9,
-        help="Shared sampling top-p for image description calls.",
+        default=DEFAULT_NON_THINKING_TOP_P,
+        help="Non-thinking top-p for image description calls.",
     )
     parser.add_argument(
         "--temperature",
         type=float,
-        default=0.0,
-        help="Shared temperature for image description calls.",
-    )
-    parser.add_argument(
-        "--thinking-token-budget",
-        type=int,
-        default=1024,
-        help="Thinking/reasoning token budget for generation config.",
+        default=DEFAULT_NON_THINKING_TEMPERATURE,
+        help="Non-thinking temperature for image description calls.",
     )
     return parser
 

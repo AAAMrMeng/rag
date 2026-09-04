@@ -14,8 +14,12 @@ from .defaults import (
     DEFAULT_EMBEDDING_TOKENIZER,
     DEFAULT_MULTIMODAL_ENDPOINT,
     DEFAULT_MULTIMODAL_MODEL,
+    DEFAULT_NON_THINKING_TEMPERATURE,
+    DEFAULT_NON_THINKING_TOP_P,
+    DEFAULT_PRESENCE_PENALTY,
     DEFAULT_RERANK_ENDPOINT,
     DEFAULT_RERANK_MODEL,
+    DEFAULT_REPETITION_PENALTY,
     DEFAULT_RETRIEVAL_MODE,
     DEFAULT_RETRIEVAL_TOP_K,
     DEFAULT_SAMPLING_TOP_K,
@@ -29,6 +33,8 @@ from .defaults import (
 
 def _add_shared_arguments(
     parser: argparse.ArgumentParser,
+    *,
+    include_thinking: bool = True,
 ) -> argparse.ArgumentParser:
     """Add model, endpoint, database, and generation options."""
     parser.add_argument(
@@ -72,24 +78,50 @@ def _add_shared_arguments(
         default=DEFAULT_SAMPLING_TOP_K,
         help="Shared sampling top-k for model generation calls",
     )
+    if include_thinking:
+        parser.add_argument(
+            "--top-p",
+            type=float,
+            default=DEFAULT_TOP_P,
+            help="Top-p for thinking-enabled model generation calls",
+        )
+        parser.add_argument(
+            "--temperature",
+            type=float,
+            default=DEFAULT_TEMPERATURE,
+            help="Temperature for thinking-enabled model generation calls",
+        )
     parser.add_argument(
-        "--top-p",
+        "--presence-penalty",
         type=float,
-        default=DEFAULT_TOP_P,
-        help="Shared sampling top-p for model generation calls",
+        default=DEFAULT_PRESENCE_PENALTY,
+        help="Presence penalty for model generation calls",
     )
     parser.add_argument(
-        "--temperature",
+        "--repetition-penalty",
         type=float,
-        default=DEFAULT_TEMPERATURE,
-        help="Shared temperature for model generation calls",
+        default=DEFAULT_REPETITION_PENALTY,
+        help="Repetition penalty for model generation calls",
     )
     parser.add_argument(
-        "--thinking-token-budget",
-        type=int,
-        default=DEFAULT_THINKING_TOKEN_BUDGET,
-        help="Max thinking/reasoning tokens to allow per generation request",
+        "--non-thinking-temperature",
+        type=float,
+        default=DEFAULT_NON_THINKING_TEMPERATURE,
+        help="Temperature for non-thinking generation calls",
     )
+    parser.add_argument(
+        "--non-thinking-top-p",
+        type=float,
+        default=DEFAULT_NON_THINKING_TOP_P,
+        help="Top-p for non-thinking generation calls",
+    )
+    if include_thinking:
+        parser.add_argument(
+            "--thinking-token-budget",
+            type=int,
+            default=DEFAULT_THINKING_TOKEN_BUDGET,
+            help="Max thinking/reasoning tokens to allow per generation request",
+        )
     return parser
 
 
@@ -97,7 +129,7 @@ def add_index_arguments(
     parser: argparse.ArgumentParser,
 ) -> argparse.ArgumentParser:
     """Add only options consumed by index construction."""
-    _add_shared_arguments(parser)
+    _add_shared_arguments(parser, include_thinking=False)
     parser.add_argument(
         "-c",
         "--chunk-size",

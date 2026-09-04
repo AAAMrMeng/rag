@@ -19,6 +19,7 @@ venv/
 # Source and generated document data
 /clean_pdfs/
 /md/
+/md_cleaned/
 /data_process/pdf_crawler/qualcomm_pdfs/
 /data_process/pdf_crawler/pdf_links_cache.json
 /data_process/case_crawler/case_data/

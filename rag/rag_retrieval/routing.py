@@ -1,11 +1,16 @@
 """Technical-query routing for the retrieval pipeline."""
 
-import requests
-
-from rag_common import log_message, preview_text
+from rag_common import (
+    api_headers,
+    api_url,
+    configured_timeout,
+    log_message,
+    post_json,
+    preview_text,
+)
+from rag_common.defaults import DEFAULT_ROUTING_TIMEOUT
 
 from .constants import QUERY_ROUTER_SYSTEM_PROMPT
-from .api_client import api_headers, api_url
 
 
 def classify_query_route(
@@ -26,11 +31,13 @@ def classify_query_route(
         "chat_template_kwargs": {"enable_thinking": False},
     }
     try:
-        response = requests.post(
+        response = post_json(
             api_url(chat_endpoint, "chat/completions"),
-            json=payload,
-            headers=api_headers(vllm_api_key),
-            timeout=None,
+            payload,
+            api_headers(vllm_api_key),
+            read_timeout=configured_timeout(
+                "RAG_ROUTING_TIMEOUT", DEFAULT_ROUTING_TIMEOUT
+            ),
         )
         if response.status_code != 200:
             raise RuntimeError(

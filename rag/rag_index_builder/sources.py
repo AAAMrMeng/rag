@@ -1,5 +1,6 @@
 """Markdown discovery, image normalization, and chunk creation."""
 
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -9,9 +10,17 @@ from llama_index.core import Document
 from llama_index.core.node_parser import SentenceSplitter
 from tqdm import tqdm
 
-from rag_common import fit_progress_desc, preview_text, serialize_image_paths
+from rag_common import (
+    fit_progress_desc,
+    image_description_cache_key,
+    preview_text,
+    serialize_image_paths,
+)
 
-from .image_description import generate_image_description
+from .image_description import (
+    IMAGE_DESCRIPTION_PROMPT_VERSION,
+    generate_image_description,
+)
 
 IMAGE_PATTERN = re.compile(
     r"!\[[^\]]*\]\((?P<markdown>.*?)\)"
@@ -19,6 +28,24 @@ IMAGE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 IMAGE_MARKER_PATTERN = re.compile(r"\[图(img_\d+):")
+
+
+def _chunk_positions(content: str, nodes: List[Any]) -> List[Dict[str, int]]:
+    """Locate splitter output exactly and monotonically in its source text."""
+    positions = []
+    search_start = 0
+    for node in nodes:
+        start = content.find(node.text, search_start)
+        if start < 0:
+            raise RuntimeError(
+                "SentenceSplitter produced a chunk that cannot be located "
+                "exactly in the source text."
+            )
+        positions.append(
+            {"chunk_start": start, "chunk_end": start + len(node.text)}
+        )
+        search_start = start + 1
+    return positions
 
 
 def find_md_files(directory: str) -> List[str]:
@@ -61,12 +88,14 @@ def process_single_md_file(
     chunk_size: int,
     chunk_overlap: int,
     generation_config: Dict[str, Any],
-    description_cache: Dict[str, str],
+    description_cache: Dict[str, Any],
     vllm_api_key: str = "EMPTY",
     splitter: Optional[SentenceSplitter] = None,
 ) -> List[Document]:
     """Convert one Markdown file into indexed document chunks."""
     raw_content, image_paths = parse_markdown_images(md_path)
+    absolute_md_path = os.path.abspath(md_path)
+    source_fingerprint = hashlib.sha256(raw_content.encode("utf-8")).hexdigest()
     if splitter is None:
         splitter = SentenceSplitter(
             chunk_size=chunk_size,
@@ -75,19 +104,24 @@ def process_single_md_file(
 
     if not image_paths:
         text_nodes = splitter.get_nodes_from_documents([Document(text=raw_content)])
+        chunk_positions = _chunk_positions(raw_content, text_nodes)
         return [
             Document(
                 text=node.text,
                 metadata={
                     "type": "text",
-                    "source_file": md_path,
+                    "source_file": absolute_md_path,
                     "image_paths": serialize_image_paths([]),
+                    "source_fingerprint": source_fingerprint,
+                    "chunk_index": chunk_index,
+                    **chunk_positions[chunk_index],
                 },
             )
-            for node in text_nodes
+            for chunk_index, node in enumerate(text_nodes)
         ]
 
     image_descriptions = {}
+    description_failures = []
     for image_path in tqdm(
         image_paths,
         desc=fit_progress_desc(
@@ -99,8 +133,19 @@ def process_single_md_file(
         if not os.path.exists(image_path):
             tqdm.write(f"[WARN] Image not found: {image_path} (in {md_path})")
             continue
-        if image_path in description_cache:
-            description = description_cache[image_path]
+        cache_key = image_description_cache_key(
+            image_path,
+            multimodal_model_name,
+            IMAGE_DESCRIPTION_PROMPT_VERSION,
+            generation_config,
+        )
+        cached = description_cache.get(cache_key)
+        if (
+            isinstance(cached, dict)
+            and cached.get("status") == "success"
+            and isinstance(cached.get("description"), str)
+        ):
+            description = cached["description"]
         else:
             try:
                 description = generate_image_description(
@@ -110,16 +155,28 @@ def process_single_md_file(
                     generation_config,
                     vllm_api_key=vllm_api_key,
                 )
-                description_cache[image_path] = description
+                description_cache[cache_key] = {
+                    "status": "success",
+                    "description": description,
+                    "image_path": image_path,
+                    "model": multimodal_model_name,
+                    "prompt_version": IMAGE_DESCRIPTION_PROMPT_VERSION,
+                }
                 tqdm.write(
                     f"[INFO] Described image: {os.path.basename(image_path)} -> "
                     f"{preview_text(description, 200)}"
                 )
             except Exception as exc:
                 tqdm.write(f"[WARN] Failed to describe {image_path}: {exc}")
-                description = "Image description unavailable"
-                description_cache[image_path] = description
+                description_failures.append(image_path)
+                continue
         image_descriptions[image_path] = description
+
+    if description_failures:
+        raise RuntimeError(
+            f"Failed to describe {len(description_failures)} image(s); "
+            "successful descriptions were cached and the document will be retried."
+        )
 
     path_to_id = {
         image_path: f"img_{index}" for index, image_path in enumerate(image_paths)
@@ -138,9 +195,10 @@ def process_single_md_file(
     text_nodes = splitter.get_nodes_from_documents(
         [Document(text=normalized_content)]
     )
+    chunk_positions = _chunk_positions(normalized_content, text_nodes)
 
     documents = []
-    for node in text_nodes:
+    for chunk_index, node in enumerate(text_nodes):
         image_ids = IMAGE_MARKER_PATTERN.findall(node.text)
         node_image_paths = [
             id_to_path[image_id]
@@ -152,8 +210,11 @@ def process_single_md_file(
                 text=node.text,
                 metadata={
                     "type": "text_with_images",
-                    "source_file": md_path,
+                    "source_file": absolute_md_path,
                     "image_paths": serialize_image_paths(node_image_paths),
+                    "source_fingerprint": source_fingerprint,
+                    "chunk_index": chunk_index,
+                    **chunk_positions[chunk_index],
                 },
             )
         )

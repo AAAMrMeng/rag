@@ -28,16 +28,19 @@ async def run_bot(
     )
     rag = RAGService(rag_config)
     deduplicator = MessageDeduplicator(feishu_config.dedup_ttl_seconds)
+    rag_semaphore = asyncio.Semaphore(feishu_config.max_concurrent_requests)
     background_tasks: set[asyncio.Task[Any]] = set()
 
-    print("[feishu-longconn] loading Milvus index...")
-    await asyncio.to_thread(rag.get_index)
+    if rag_config.preload_index:
+        print("[feishu-longconn] loading Milvus index...")
+        await asyncio.to_thread(rag.get_index)
     print(
         "[feishu-longconn] RAG ready:",
         f"mode={rag_config.retrieval_mode}",
         f"rerank={rag_config.rerank_enabled}",
         f"top_k={rag_config.retrieval_top_k}",
         f"candidate_top_k={rag_config.hybrid_top_k}",
+        f"preload_index={rag_config.preload_index}",
     )
 
     async def process_message(message: Any, message_id: str) -> None:
@@ -56,19 +59,40 @@ async def run_bot(
             f"text={text!r}",
         )
         try:
-            answer = await asyncio.to_thread(rag.ask, text)
+            async with rag_semaphore:
+                answer = await asyncio.to_thread(rag.ask, text)
         except Exception as exc:
             print(f"[feishu-longconn][rag-error] {type(exc).__name__}: {exc}")
-            answer = f"RAG 查询失败：{type(exc).__name__}: {exc}"
+            error_id = message_id[-12:] if message_id else "unknown"
+            answer = f"查询服务暂时不可用，请稍后重试。错误编号：{error_id}"
 
         chunks = list(split_reply(answer, feishu_config.reply_chunk_size))
         for position, chunk in enumerate(chunks, start=1):
             send_options = {"reply_to": message_id} if message_id else None
-            send_result = await channel.send(
-                chat_id,
-                {"text": chunk},
-                send_options,
-            )
+            send_result = None
+            for attempt in range(feishu_config.send_retries):
+                try:
+                    send_result = await channel.send(
+                        chat_id,
+                        {"text": chunk},
+                        send_options,
+                    )
+                    if bool(getattr(send_result, "success", False)):
+                        break
+                except Exception as exc:
+                    print(
+                        "[feishu-longconn][send-error]",
+                        f"part={position}/{len(chunks)}",
+                        f"attempt={attempt + 1}/{feishu_config.send_retries}",
+                        f"error={type(exc).__name__}: {exc}",
+                    )
+                if attempt < feishu_config.send_retries - 1:
+                    await asyncio.sleep(min(2**attempt, 4))
+            if not bool(getattr(send_result, "success", False)):
+                raise RuntimeError(
+                    f"Failed to send reply part {position}/{len(chunks)} "
+                    f"after {feishu_config.send_retries} attempts."
+                )
             print(
                 "[feishu-longconn] outbound:",
                 f"part={position}/{len(chunks)}",

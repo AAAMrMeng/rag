@@ -39,6 +39,8 @@ require_mention = true
 debug_full_message = false
 reply_chunk_size = 3500
 dedup_ttl_seconds = 600
+max_concurrent_requests = 2
+send_retries = 3
 ```
 
 填写凭据后建议限制文件权限：
@@ -50,10 +52,14 @@ chmod 600 /data/zirui/Kbase/rag/feishu_longconn_bot/config.toml
 `FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_BOT_NAME`、`FEISHU_BASE_URL`、
 `FEISHU_REQUIRE_MENTION`、`FEISHU_DEBUG_FULL_MESSAGE`、
 `FEISHU_REPLY_CHUNK_SIZE` 和
-`FEISHU_DEDUP_TTL_SECONDS` 环境变量可以覆盖对应 TOML 配置。
+`FEISHU_DEDUP_TTL_SECONDS`、`FEISHU_MAX_CONCURRENT_REQUESTS` 和
+`FEISHU_SEND_RETRIES` 环境变量可以覆盖对应 TOML 配置。
 
 Embedding API 使用 served model name `models--BAAI--bge-m3`；本地 tokenizer
 仍由 `RAG_EMBEDDING_TOKENIZER=/data/zirui/models--BAAI--bge-m3` 指定。
+
+默认使用 `RAG_PRELOAD_INDEX=true` 在启动时预热索引。设置为 `false` 后，索引只在
+首个技术查询到来时加载，普通闲聊不依赖 Milvus。
 
 ## 检查与启动
 
@@ -64,11 +70,11 @@ python -m feishu_longconn_bot --check
 python -m feishu_longconn_bot
 ```
 
-也可以使用根目录启动脚本：
+也可以使用 RAG 目录中的启动脚本：
 
 ```bash
-bash /data/zirui/start_feishu_longconn_bot.sh --check
-bash /data/zirui/start_feishu_longconn_bot.sh
+bash /data/zirui/Kbase/rag/start_feishu_longconn_bot.sh --check
+bash /data/zirui/Kbase/rag/start_feishu_longconn_bot.sh
 ```
 
 自定义配置文件：

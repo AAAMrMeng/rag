@@ -44,19 +44,18 @@ def strip_watermark_from_stream(data: bytes) -> tuple[bytes, int]:
 
 
 def process_pdf(src: Path, dst: Path) -> int:
-    doc = fitz.open(src)
     total = 0
-    for page in doc:
-        for xref in page.get_contents():
-            raw = doc.xref_stream(xref)
-            if not raw:
-                continue
-            new_raw, n = strip_watermark_from_stream(raw)
-            if n:
-                doc.update_stream(xref, new_raw)
-                total += n
-    doc.save(dst, garbage=4, deflate=True, clean=True)
-    doc.close()
+    with fitz.open(src) as doc:
+        for page in doc:
+            for xref in page.get_contents():
+                raw = doc.xref_stream(xref)
+                if not raw:
+                    continue
+                new_raw, n = strip_watermark_from_stream(raw)
+                if n:
+                    doc.update_stream(xref, new_raw)
+                    total += n
+        doc.save(dst, garbage=4, deflate=True, clean=True)
     return total
 
 
@@ -93,27 +92,45 @@ def main() -> int:
         print("不能同时使用 --in-place 与 --output-dir。", file=sys.stderr)
         return 1
 
+    failed = 0
+    destinations: set[Path] = set()
     for src in paths:
         if not src.is_file():
             print(f"跳过（非文件）: {src}", file=sys.stderr)
             continue
         if args.in_place:
             dst = src
-            tmp = src.with_suffix(src.suffix + ".tmp_nowm")
         elif out_dir is not None:
             out_dir.mkdir(parents=True, exist_ok=True)
             dst = out_dir / src.name
-            tmp = dst
         else:
             dst = src.with_name(src.stem + "_nowm" + src.suffix)
-            tmp = dst
 
-        n = process_pdf(src, tmp if args.in_place else dst)
-        if args.in_place and tmp != src:
-            tmp.replace(src)
+        resolved_src = src.resolve()
+        resolved_dst = dst.resolve()
+        if not args.in_place and resolved_src == resolved_dst:
+            print(f"处理失败：输出路径与源文件相同：{src}", file=sys.stderr)
+            failed += 1
+            continue
+        if resolved_dst in destinations:
+            print(f"处理失败：多个输入映射到同一输出：{dst}", file=sys.stderr)
+            failed += 1
+            continue
+        destinations.add(resolved_dst)
+        tmp = dst.with_name(f".{dst.name}.tmp_nowm")
+
+        try:
+            tmp.unlink(missing_ok=True)
+            n = process_pdf(src, tmp)
+            tmp.replace(dst)
+        except Exception as exc:
+            failed += 1
+            tmp.unlink(missing_ok=True)
+            print(f"处理失败：{src}: {exc}", file=sys.stderr)
+            continue
         print(f"{src.name}: 已移除 {n} 处水印内容块 -> {dst if not args.in_place else src}")
 
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
