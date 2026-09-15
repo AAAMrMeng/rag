@@ -13,9 +13,10 @@ RAG 公共层按基础设施职责拆分：
 - `api_client.py`：OpenAI 兼容接口的 URL、认证头和响应文本解析。
 - `media.py`：模型请求共用的本地图片 JPEG/Base64 编码。
 - `milvus.py`：Milvus 连接、BM25、统一向量库配置和 metadata schema。
-- `core.py`：旧 `rag_common.core` 导入兼容层。
-
 业务模块应优先从 `rag_common` 包级 API 导入。
+
+跨工作流的轻量 JSON/JSONL 持久化由顶层 `kbase_storage.py` 提供，导入时不会
+加载模型或向量库依赖。
 
 可通过 `RAG_CONNECT_TIMEOUT`、`RAG_ROUTING_TIMEOUT`、
 `RAG_RERANK_TIMEOUT`、`RAG_GENERATION_TIMEOUT`、

@@ -1,22 +1,12 @@
 """JSON state and metadata serialization helpers."""
 
+import hashlib
 import json
 import os
-import hashlib
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Set
 
-
-def _write_json(path: str | os.PathLike[str], data: Any) -> None:
-    """Atomically replace a JSON file after writing it completely."""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_suffix(target.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    temporary.replace(target)
+from kbase_storage import atomic_write_json, file_sha256
 
 
 def get_processed_files_state(state_file: str) -> Set[str]:
@@ -33,7 +23,7 @@ def get_processed_files_state(state_file: str) -> Set[str]:
 
 def save_processed_files_state(state_file: str, processed_set: Set[str]) -> None:
     """Persist processed source paths deterministically."""
-    _write_json(state_file, {"processed_files": sorted(processed_set)})
+    atomic_write_json(state_file, {"processed_files": sorted(processed_set)})
 
 
 def serialize_image_paths(paths: List[str]) -> str:
@@ -78,7 +68,7 @@ def load_cache(cache_file: str) -> Dict[str, Any]:
 
 def save_cache(cache_file: str, cache: Dict[str, Any]) -> None:
     """Atomically persist an image-description cache."""
-    _write_json(cache_file, cache)
+    atomic_write_json(cache_file, cache)
 
 
 def prune_image_description_cache(cache: Dict[str, Any]) -> bool:
@@ -94,15 +84,6 @@ def prune_image_description_cache(cache: Dict[str, Any]) -> bool:
     for key in invalid_keys:
         cache.pop(key, None)
     return bool(invalid_keys)
-
-
-def file_sha256(path: str | os.PathLike[str]) -> str:
-    """Return the SHA256 digest of a file without loading it all into memory."""
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def image_description_cache_key(
@@ -153,4 +134,4 @@ def load_index_state(state_file: str) -> Dict[str, Any]:
 
 def save_index_state(state_file: str, state: Mapping[str, Any]) -> None:
     """Atomically save versioned index-build state."""
-    _write_json(state_file, dict(state))
+    atomic_write_json(state_file, dict(state))

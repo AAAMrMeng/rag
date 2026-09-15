@@ -1,6 +1,8 @@
 """Milvus index loading, retrieval, and cross-encoder reranking."""
 
 import json
+from dataclasses import dataclass
+from time import perf_counter
 from typing import Any, Dict, List
 
 from llama_index.core import VectorStoreIndex
@@ -22,6 +24,21 @@ from rag_common import (
 
 from .constants import DEFAULT_RETRIEVAL_MODE, RETRIEVAL_QUERY_MODES
 from rag_common.defaults import DEFAULT_RERANK_TIMEOUT
+from .trace import RetrievedNodeTrace
+
+
+@dataclass(frozen=True)
+class RetrievalRun:
+    """Selected runtime nodes plus their serializable retrieval trace."""
+
+    nodes: List[NodeWithScore]
+    candidates: List[RetrievedNodeTrace]
+    selected: List[RetrievedNodeTrace]
+    retrieval_latency_ms: float
+    rerank_latency_ms: float
+    rerank_attempted: bool
+    rerank_fallback: bool
+    errors: List[str]
 
 
 def rerank_nodes(
@@ -106,6 +123,31 @@ def retrieve_and_rerank(
     vllm_api_key: str = "EMPTY",
 ) -> List[NodeWithScore]:
     """Retrieve in the selected mode and optionally apply reranking."""
+    return retrieve_and_rerank_with_trace(
+        index=index,
+        question=question,
+        retrieval_top_k=retrieval_top_k,
+        hybrid_top_k=hybrid_top_k,
+        rerank_endpoint=rerank_endpoint,
+        rerank_model=rerank_model,
+        retrieval_mode=retrieval_mode,
+        rerank_enabled=rerank_enabled,
+        vllm_api_key=vllm_api_key,
+    ).nodes
+
+
+def retrieve_and_rerank_with_trace(
+    index: VectorStoreIndex,
+    question: str,
+    retrieval_top_k: int,
+    hybrid_top_k: int,
+    rerank_endpoint: str,
+    rerank_model: str,
+    retrieval_mode: str = DEFAULT_RETRIEVAL_MODE,
+    rerank_enabled: bool = True,
+    vllm_api_key: str = "EMPTY",
+) -> RetrievalRun:
+    """Retrieve and rerank once while retaining candidates and timings."""
     if retrieval_top_k <= 0:
         raise ValueError("retrieval_top_k must be greater than zero.")
     if hybrid_top_k <= 0:
@@ -125,7 +167,13 @@ def retrieve_and_rerank(
         vector_store_query_mode=RETRIEVAL_QUERY_MODES[retrieval_mode],
         similarity_top_k=candidate_top_k,
     )
+    retrieval_started = perf_counter()
     candidates = retriever.retrieve(question)
+    retrieval_latency_ms = (perf_counter() - retrieval_started) * 1000
+    candidate_trace = [
+        RetrievedNodeTrace.from_node(candidate, position)
+        for position, candidate in enumerate(candidates, start=1)
+    ]
 
     log_section("Retrieval Summary")
     log_message("INFO", f"Question: {question}")
@@ -150,9 +198,23 @@ def retrieve_and_rerank(
             f"Rerank disabled; using top {len(selected_nodes)} "
             f"{retrieval_mode} result(s) directly.",
         )
-        return selected_nodes
+        return RetrievalRun(
+            nodes=selected_nodes,
+            candidates=candidate_trace,
+            selected=[
+                RetrievedNodeTrace.from_node(node, position)
+                for position, node in enumerate(selected_nodes, start=1)
+            ],
+            retrieval_latency_ms=retrieval_latency_ms,
+            rerank_latency_ms=0.0,
+            rerank_attempted=False,
+            rerank_fallback=False,
+            errors=[],
+        )
 
     rerank_succeeded = True
+    rerank_error = ""
+    rerank_started = perf_counter()
     try:
         ranked_nodes = rerank_nodes(
             question=question,
@@ -164,12 +226,14 @@ def retrieve_and_rerank(
         )
     except Exception as exc:
         rerank_succeeded = False
+        rerank_error = f"{type(exc).__name__}: {exc}"
         ranked_nodes = candidates[:retrieval_top_k]
         log_message(
             "WARN",
             "Rerank failed; falling back to the original retrieval order: "
             f"{type(exc).__name__}: {exc}",
         )
+    rerank_latency_ms = (perf_counter() - rerank_started) * 1000
     log_section("Rerank Summary")
     if rerank_succeeded:
         log_message(
@@ -182,7 +246,19 @@ def retrieve_and_rerank(
             "INFO",
             f"Using {len(ranked_nodes)} {retrieval_mode} result(s) after rerank fallback.",
         )
-    return ranked_nodes
+    return RetrievalRun(
+        nodes=ranked_nodes,
+        candidates=candidate_trace,
+        selected=[
+            RetrievedNodeTrace.from_node(node, position)
+            for position, node in enumerate(ranked_nodes, start=1)
+        ],
+        retrieval_latency_ms=retrieval_latency_ms,
+        rerank_latency_ms=rerank_latency_ms,
+        rerank_attempted=True,
+        rerank_fallback=not rerank_succeeded,
+        errors=[rerank_error] if rerank_error else [],
+    )
 
 
 def load_hybrid_index(config: Dict[str, Any]) -> VectorStoreIndex:

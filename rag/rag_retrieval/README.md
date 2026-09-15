@@ -7,9 +7,10 @@
 - `evidence.py`：检索上下文的全局去重及基于字符位置的精确拼接。
 - `synthesis.py`：证据收集、文本与多模态答案生成、终止状态日志，
   以及失败时的文本回退。
-- `api_client.py`：`rag_common.api_client` 的历史导入兼容层。
+- `trace.py`：一次真实请求的候选、入选节点、最终上下文、图片、耗时、
+  token 与回退信息。
 - `constants.py`：检索模式、提示词和检索默认值。
-- `workflow.py`：交互式/单次 CLI 编排及历史导入兼容层。
+- `workflow.py`：交互式/单次 CLI 编排。
 - `__main__.py`：`python -m rag_retrieval` 的命令行入口。
 
 业务代码应优先从包级 API 导入：
@@ -18,7 +19,9 @@
 from rag_retrieval import load_hybrid_index, query_with_multimodal
 ```
 
-已有的 `from rag_retrieval.workflow import ...` 调用仍然兼容。
+评估或诊断场景可调用 `RAGService.ask_with_trace()`；它与 `ask()` 共用同一条
+生产执行链，只额外返回可序列化的 `RAGResult.trace`，不会为指标重新检索。
+完整评估命令和 benchmark 格式见 `rag_evaluation/README.md`。
 
 默认技术回答使用 thinking 采样参数
 `temperature=1.0, top_p=0.95, top_k=20, presence_penalty=1.5`；闲聊等

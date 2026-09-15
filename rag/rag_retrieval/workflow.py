@@ -1,8 +1,4 @@
-"""CLI orchestration and compatibility exports for the retrieval package.
-
-The implementation is split by responsibility across ``routing``, ``retriever``,
-and ``synthesis``. Imports from this historical module remain supported.
-"""
+"""CLI orchestration for the retrieval package."""
 
 from typing import Any, Dict
 
@@ -10,9 +6,8 @@ from llama_index.core import VectorStoreIndex
 
 from rag_common import log_message, log_section
 
-from .retriever import load_hybrid_index, rerank_nodes, retrieve_and_rerank
-from .routing import classify_query_route
-from .synthesis import query_with_llm, query_with_multimodal
+from .retriever import load_hybrid_index
+from .synthesis import query_with_multimodal
 
 
 def _query_from_config(
@@ -87,13 +82,7 @@ def run_query(args: Any, config: Dict[str, Any]) -> None:
 
 
 __all__ = [
-    "classify_query_route",
     "interactive_loop",
-    "load_hybrid_index",
-    "query_with_llm",
-    "query_with_multimodal",
-    "rerank_nodes",
-    "retrieve_and_rerank",
     "run_query",
     "single_query",
 ]

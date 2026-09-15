@@ -1,0 +1,990 @@
+{
+  "schema_version": "3.1",
+  "samples": [
+    {
+      "sample_id": "fadas_001_overview",
+      "question": "根据《FastADAS for CPU and NSP》（80-16855-1 Rev. A），FastADAS 面向哪些处理器运行，它的颜色转换和重映射 API 分别位于哪些头文件，这两个头文件由哪个文件引入？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "FastADAS（FADAS）是面向 NSP 和 CPU 的计算机视觉库；颜色转换 API 位于 fadasCvtYUV.h，重映射 API 位于 fadasRemap.h，这两个头文件由 /inc 目录下的 fadas.h 包含。",
+      "category": "FastADAS",
+      "difficulty": "easy",
+      "query_type": "single_document",
+      "tags": [
+        "overview",
+        "api"
+      ]
+    },
+    {
+      "sample_id": "fadas_002_cpu_library",
+      "question": "根据《FastADAS for CPU and NSP》（80-16855-1 Rev. A），在 CPU 侧使用 FastADAS 时必须链接哪个库，该库和 one.cpp 示例分别位于什么路径？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "CPU 侧必须使用 qnx_ap/AMSS/multimedia/cv/fadas/lib_cpu 中的 libfadas.so；one.cpp 示例位于 qnx_ap/AMSS/multimedia/cv/fadas/tst/app_cpu/one。",
+      "category": "FastADAS",
+      "difficulty": "medium",
+      "query_type": "configuration",
+      "tags": [
+        "cpu",
+        "library",
+        "path"
+      ]
+    },
+    {
+      "sample_id": "fadas_003_cpu_run",
+      "question": "根据《FastADAS for CPU and NSP》（80-16855-1 Rev. A），FastADAS CPU 示例默认部署到目标机的哪些目录，如何直接启动？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "默认 libfadas.so 位于目标机 /lib64，示例程序和测试向量位于 /bin/fadas；进入相应位置后运行 ./one。",
+      "category": "FastADAS",
+      "difficulty": "easy",
+      "query_type": "procedure",
+      "tags": [
+        "cpu",
+        "deployment"
+      ]
+    },
+    {
+      "sample_id": "fadas_004_nsp_build",
+      "question": "根据《FastADAS for CPU and NSP》（80-16855-1 Rev. A），FastADAS NSP 侧使用哪个库？构建 QNX stub 与 Hexagon skel 的两条 make 命令是什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "NSP 侧使用 qnx_ap/prebuilt_NHLOS/cdsp/shared_obj/v66/ 下的 libfadasNsp.so。QNX stub 使用 make tree V=qnx_Release_aarch64 CDSP_FLAG=1 VERBOSE=1，Hexagon skel 使用 make tree V=hexagon_Release_dynamic_toolv83_v66 VERBOSE=1。",
+      "category": "FastADAS",
+      "difficulty": "hard",
+      "query_type": "procedure",
+      "tags": [
+        "nsp",
+        "build"
+      ]
+    },
+    {
+      "sample_id": "fadas_005_nsp_test_vectors",
+      "question": "根据《FastADAS for CPU and NSP》（80-16855-1 Rev. A），运行 FastADAS NSP 示例时，测试向量要从哪里推送到目标机哪里，路径为什么必须相对可执行文件？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "测试向量要从 qnx_ap/AMSS/multimedia/cv/fadas/tst/app_nsp/one/ 推送到目标机根目录。该示例会在 fadas_interface 可执行文件所在目录的上一级查找文件，因此测试向量路径必须相对于该可执行文件设置。",
+      "category": "FastADAS",
+      "difficulty": "medium",
+      "query_type": "procedure",
+      "tags": [
+        "nsp",
+        "test-vector"
+      ]
+    },
+    {
+      "sample_id": "fadas_006_sdk_version",
+      "question": "根据《FastADAS API Reference》（80-18179-3 Rev. AG），FastADAS SDK 的 API 形态是什么，第 3 章列出的版本号是多少？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "FastADAS SDK 是由二进制库和头文件组成的 C/C++ 编程 API，文档列出的版本是 0.25。",
+      "category": "FastADAS",
+      "difficulty": "easy",
+      "query_type": "factoid",
+      "tags": [
+        "sdk",
+        "version"
+      ]
+    },
+    {
+      "sample_id": "opencl_001_standard_components",
+      "question": "OpenCL 标准主要由哪两个组件组成，它们各自负责什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "OpenCL 主要由运行时 API 和 OpenCL C 语言组成。API 在主机上负责资源管理、内核分发等任务；OpenCL C 用于编写在 OpenCL 设备上执行的内核。",
+      "category": "OpenCL",
+      "difficulty": "easy",
+      "query_type": "concept",
+      "tags": [
+        "standard",
+        "runtime",
+        "kernel"
+      ]
+    },
+    {
+      "sample_id": "opencl_002_c99_differences",
+      "question": "OpenCL C 与 C99 相比有哪些文档明确举例的不支持特性，又增加了哪些能力？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "OpenCL C 不支持函数指针和 malloc/calloc 等动态内存分配；它增加了查询内核执行参数的内建函数，以及可利用 GPU 硬件的图像 load/store 函数。",
+      "category": "OpenCL",
+      "difficulty": "medium",
+      "query_type": "comparison",
+      "tags": [
+        "opencl-c",
+        "c99"
+      ]
+    },
+    {
+      "sample_id": "opencl_003_program_portability",
+      "question": "OpenCL 应用在什么条件下可以跨厂商平台运行，什么机制保障这种程序可移植性？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "如果应用不使用厂商专有或平台特定扩展/特性，它应能在其他厂商平台运行。Khronos 认证计划通过要求厂商平台通过严格一致性测试来保障这种可移植性。",
+      "category": "OpenCL",
+      "difficulty": "medium",
+      "query_type": "reasoning",
+      "tags": [
+        "portability"
+      ]
+    },
+    {
+      "sample_id": "opencl_004_performance_portability",
+      "question": "为什么 OpenCL 的程序可移植并不意味着性能也可移植？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "OpenCL 的硬件实现依赖厂商，不同厂商设备架构各异；即使同一厂商，不同代 GPU 的微架构和特性也会变化。因此针对一个平台或旧硬件优化的应用通常需要为其他平台或新一代硬件重新微调。",
+      "category": "OpenCL",
+      "difficulty": "medium",
+      "query_type": "reasoning",
+      "tags": [
+        "performance",
+        "portability"
+      ]
+    },
+    {
+      "sample_id": "opencl_005_adreno_versions",
+      "question": "Adreno A3x、A4x、A5x 和 A6x 分别支持什么 OpenCL 版本与 profile？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "A3x 支持 OpenCL 1.1 embedded profile；A4x 支持 1.2 full profile；A5x 和 A6x 支持 2.0 full profile。",
+      "category": "OpenCL",
+      "difficulty": "medium",
+      "query_type": "comparison",
+      "tags": [
+        "adreno",
+        "version"
+      ]
+    },
+    {
+      "sample_id": "opencl_006_waves_fibers",
+      "question": "在 Adreno GPU 的 OpenCL 执行模型中，fiber、wave 和 sub-group 是什么关系？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "fiber 是最小执行单元，对应一个 OpenCL work item；始终锁步执行的一组 fiber 构成 wave；wave 对应 OpenCL 的一个 sub-group。",
+      "category": "OpenCL",
+      "difficulty": "medium",
+      "query_type": "concept",
+      "tags": [
+        "gpu",
+        "execution-model"
+      ]
+    },
+    {
+      "sample_id": "opencl_007_workgroup_assignment",
+      "question": "Adreno GPU 如何把 OpenCL workgroup 分配给 SP？一个 workgroup 能否由多个 SP 共同处理，不同代际 GPU 的单个 SP 并发处理 workgroup 能力有何差异？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "每个 workgroup 只分配给一个 SP，多个 SP 不能共同处理同一个 workgroup，未分配的 workgroup 排队等待。早期 Adreno GPU 的每个 SP 同时只能处理一个 workgroup；只有 Adreno A6x、A7x 的高端档位取消了该限制，支持单个 SP 并发处理多个 workgroup。",
+      "category": "OpenCL",
+      "difficulty": "medium",
+      "query_type": "concept",
+      "tags": [
+        "workgroup",
+        "sp"
+      ]
+    },
+    {
+      "sample_id": "opencl_008_l2_cache",
+      "question": "大多数 Adreno GPU 的 cache line 大小是多少？如何由 cache size 推导可用 cache line 数量？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "大多数 Adreno GPU 的 cache line 为 64 字节。可用 cache line 数量等于 cache size 除以 cache line size，例如 256 KB / 64 B = 4096 条。",
+      "category": "OpenCL",
+      "difficulty": "medium",
+      "query_type": "calculation",
+      "tags": [
+        "cache",
+        "performance"
+      ]
+    },
+    {
+      "sample_id": "opencl_009_svm",
+      "question": "OpenCL 2.0 的 SVM 解决了什么共享问题，如何查询平台实际支持的 SVM 能力？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "SVM 允许主机与设备共享指针以及链表、树等含指针的复杂数据结构，并定义内存一致性模型。实际能力应调用 clGetDeviceInfo，并使用 CL_DEVICE_SVM_CAPABILITIES token 查询。",
+      "category": "OpenCL",
+      "difficulty": "hard",
+      "query_type": "concept",
+      "tags": [
+        "svm",
+        "opencl-2.0"
+      ]
+    },
+    {
+      "sample_id": "camera_001_override_methods",
+      "question": "根据《Qualcomm Spectra Linux Camera Debugging User Guide》（80-P9301-61 Rev. YE），调试 Camera 时有哪两种方法可以覆盖默认 camera driver 设置？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "可以把配置文件推送到 /vendor/etc/camera/camxoverridesettings.txt，也可以使用 adb shell setprop <setting> <value> 设置属性。",
+      "category": "Camera Debug",
+      "difficulty": "easy",
+      "query_type": "procedure",
+      "tags": [
+        "override",
+        "camx"
+      ]
+    },
+    {
+      "sample_id": "camera_002_override_reboot",
+      "question": "根据《Qualcomm Spectra Linux Camera Debugging User Guide》（80-P9301-61 Rev. YE），修改 camera override 设置后，什么情况下可能需要重启设备？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "如果 camera server 已经加载了 UMD 实例，修改 override 设置后可能需要重启设备。",
+      "category": "Camera Debug",
+      "difficulty": "easy",
+      "query_type": "condition",
+      "tags": [
+        "override",
+        "reboot"
+      ]
+    },
+    {
+      "sample_id": "camera_003_log_format",
+      "question": "根据《Qualcomm Spectra Linux Camera Debugging User Guide》（80-P9301-61 Rev. YE），Camera UMD debug log 的统一格式是什么，日志默认输出到哪里？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "默认输出到 logcat。统一格式为 CamX: [<Verbosity Level>][<Group>] <File>:<Line Number> <Function Name>，下一行是 <Message>。",
+      "category": "Camera Debug",
+      "difficulty": "easy",
+      "query_type": "factoid",
+      "tags": [
+        "umd",
+        "logging"
+      ]
+    },
+    {
+      "sample_id": "camera_004_warning_level",
+      "question": "根据《Qualcomm Spectra Linux Camera Debugging User Guide》（80-P9301-61 Rev. YE），Camera driver 的 Warning 日志级别表示什么，文档列举了哪些典型用途？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "Warning 表示意外但不一定是错误的非致命条件，典型用于提示慢性能路径、fallback code 等情况。",
+      "category": "Camera Debug",
+      "difficulty": "easy",
+      "query_type": "concept",
+      "tags": [
+        "logging",
+        "warning"
+      ]
+    },
+    {
+      "sample_id": "camera_005_kmd_sensor_icp",
+      "question": "根据《Qualcomm Spectra Linux Camera Debugging User Guide》（80-P9301-61 Rev. YE），如何在 Camera KMD 中同时启用 CAM_SENSOR 和 CAM_ICP debug logs、把内核日志保存到文件；若平台使用 camera DLKM，sysfs 路径应如何调整？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "写入组合 mask 0x120：adb shell “echo 0x120 > /sys/module/cam_debug_util/parameters/debug_mdl”，然后用 adb shell cat /proc/kmsg > name_of_kmd_logs.txt 保存日志。若平台使用 camera DLKM，路径中的 /sys/module 应调整为 /sys/module/camera。",
+      "category": "Camera Debug",
+      "difficulty": "medium",
+      "query_type": "procedure",
+      "tags": [
+        "kmd",
+        "sensor",
+        "icp"
+      ]
+    },
+    {
+      "sample_id": "camera_006_csid_masks",
+      "question": "根据《Qualcomm Spectra Linux Camera Debugging User Guide》（80-P9301-61 Rev. YE），动态启用 CSID IRQ 时，SOF/EOF/SOT/EOT 和短包/长包捕获分别使用什么 mask？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "SOF、EOF、SOT、EOT 四类 IRQ 使用 mask 0xf；只启用 short packet 和 long packet capture 使用 0x30。",
+      "category": "Camera Debug",
+      "difficulty": "medium",
+      "query_type": "configuration",
+      "tags": [
+        "csid",
+        "irq"
+      ]
+    },
+    {
+      "sample_id": "vision_001_soc_scope",
+      "question": "Snapdragon Vision SV 0.1 文档所称的 Gen 4.5 Automotive SoCs 包括哪些型号？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "包括 SA8650P、SA8775P、SA8255P、SA8620P、SA7255P、SA8610P 和 SA8630P。",
+      "category": "Snapdragon Vision",
+      "difficulty": "easy",
+      "query_type": "factoid",
+      "tags": [
+        "soc",
+        "scope"
+      ]
+    },
+    {
+      "sample_id": "vision_002_session_lifecycle",
+      "question": "一个 Snapdragon Vision feature 在 session 中从创建到清理的标准调用顺序是什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "先调用 Session::Create() 创建 session，再调用 feature-specific *::Create() 创建 feature；随后 pSession->Start()，通过 pFeature->SubmitSync()/SubmitAsync()（或 SubmitFence）处理；最后按 pSession->Stop()、pFeature->Destroy()、pSession->Destroy() 的顺序清理。",
+      "category": "Snapdragon Vision",
+      "difficulty": "medium",
+      "query_type": "procedure",
+      "tags": [
+        "session",
+        "lifecycle"
+      ]
+    },
+    {
+      "sample_id": "vision_003_descriptor_support",
+      "question": "Snapdragon Vision Descriptor API 列出的三种 descriptor 中，KNP 实际支持哪一种？Gen4.5 Auto SoC 不支持哪两种？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "列出的三种是 RBRIEF、FREAK 和 SGD；KNP 只支持 RBRIEF，FREAK 和 SGD 在 Gen4.5 Auto SoC 上不支持。",
+      "category": "Snapdragon Vision",
+      "difficulty": "medium",
+      "query_type": "support_matrix",
+      "tags": [
+        "descriptor",
+        "gen4.5"
+      ]
+    },
+    {
+      "sample_id": "vision_004_descriptor_limits",
+      "question": "根据 Snapdragon Vision SV 0.1（80-87599-3 AA）的 Descriptor 概述和 Resolution support 表，Descriptor 当前最多支持多少输入 keypoint，支持的最小和最大图像分辨率是多少？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "最多支持 1024 个输入 keypoint；最小分辨率为 48x48，最大分辨率为 1024x1000。",
+      "category": "Snapdragon Vision",
+      "difficulty": "medium",
+      "query_type": "specification",
+      "tags": [
+        "descriptor",
+        "limits"
+      ]
+    },
+    {
+      "sample_id": "vision_005_descriptor_match_cost",
+      "question": "在 Snapdragon Vision SV 0.1（80-87599-3 AA）中，Descriptor Match API 支持哪些 matching cost，Gen4.5 Auto SoC 上哪一种不可用？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "API 列出 Hamming distance 和 Sum of Squared Differences（SSD）；其中 SSD 在 Gen4.5 Auto SoC 上不支持。",
+      "category": "Snapdragon Vision",
+      "difficulty": "easy",
+      "query_type": "support_matrix",
+      "tags": [
+        "descriptor-match",
+        "cost"
+      ]
+    },
+    {
+      "sample_id": "vision_006_fpx_modes",
+      "question": "在 Snapdragon Vision SV 0.1（80-87599-3 AA）中，FPX API 支持哪两种 feature point detection mode，Gen4.5 Auto SoC 实际不能用哪一种，输入尺寸范围是多少？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "两种模式是 Harris Corner Detection 和 Shi-Tomasi Corner Detection；Gen4.5 Auto SoC 不支持 Shi-Tomasi。输入图像尺寸范围为 64x64 到 1920x1080。",
+      "category": "Snapdragon Vision",
+      "difficulty": "medium",
+      "query_type": "support_matrix",
+      "tags": [
+        "fpx",
+        "limits"
+      ]
+    },
+    {
+      "sample_id": "vision_007_lme_inputs",
+      "question": "在 Snapdragon Vision SV 0.1（80-87599-3 AA）中，LME API 当前支持稀疏还是稠密 optical flow？源图和目标图有什么输入约束？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "当前只支持 dense optical flow。source 和 destination 图像必须具有相同的大小和类型；用户还应按输入情况先执行 resize、padding、normalization、denoising、畸变或滚动快门等预处理。",
+      "category": "Snapdragon Vision",
+      "difficulty": "medium",
+      "query_type": "constraint",
+      "tags": [
+        "lme",
+        "optical-flow"
+      ]
+    },
+    {
+      "sample_id": "vision_008_stereo_disparity",
+      "question": "在 Snapdragon Vision SV 0.1（80-87599-3 AA）中，Stereo Disparity 如何由 disparity 计算 depth？其支持的分辨率范围是什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "关系式为 depth = (baseline × focal length) / disparity。Stereo Disparity 的最小分辨率为 134x134，最大为 1280x720。",
+      "category": "Snapdragon Vision",
+      "difficulty": "medium",
+      "query_type": "calculation",
+      "tags": [
+        "stereo",
+        "depth"
+      ]
+    },
+    {
+      "sample_id": "vision_009_lme_diagram",
+      "question": "根据 Snapdragon Vision SV 0.1（80-87599-3 AA）的 LME 接口图，哪些输入进入 LME，哪些输出从 LME 产生？请区分可选项及其在 Gen4.5 SoC 上的支持状态。",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "输入包括 Source Image、Destination Image 和 Configurations；Global Matrix 是可选输入，但在 Gen4.5 SoC 上不受支持。输出包括 Motion Map；Confidence Map 是可选且受支持的输出；Motion Stats 和 Occlusion Map 也是可选输出，但在 Gen4.5 SoC 上不受支持。",
+      "category": "Snapdragon Vision",
+      "difficulty": "hard",
+      "query_type": "multimodal",
+      "tags": [
+        "lme",
+        "diagram",
+        "image-required"
+      ]
+    },
+    {
+      "sample_id": "qnn_001_purpose",
+      "question": "QNN 的主要用途和跨 IP Core 的架构目标是什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "QNN 是面向 Snapdragon AI、用于模型推理的软件架构和产品。它在 CPU、GPU、DSP、HTP 等 Snapdragon IP Core 之间提供统一 API，并以面向各加速器的模块化、可扩展库作为可复用基础，支持完整 AI 方案。",
+      "category": "QNN",
+      "difficulty": "easy",
+      "query_type": "concept",
+      "tags": [
+        "overview",
+        "inference"
+      ]
+    },
+    {
+      "sample_id": "qnn_002_context_graph",
+      "question": "QNN 软件架构中的 Context 和 Graph 分别表示什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "Context 表示维持用户应用所需的全部 QNN 组件，承载用户提供的网络，并允许把已构造实体缓存为序列化对象。Graph 是 QNN 对可加载网络模型的表示，由表示操作的节点及连接这些节点的 tensor 组成有向无环图。",
+      "category": "QNN",
+      "difficulty": "medium",
+      "query_type": "concept",
+      "tags": [
+        "architecture",
+        "graph"
+      ]
+    },
+    {
+      "sample_id": "qnn_003_dsp_perf",
+      "question": "QNN DSP Performance Infrastructure API 可以控制哪些典型性能设置？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "典型控制项包括通过 voltage corners（电压档位）设置投票策略、配置适用于不同性能需求的 DCVS mode，以及设置加速器线程数。",
+      "category": "QNN",
+      "difficulty": "medium",
+      "query_type": "configuration",
+      "tags": [
+        "dsp",
+        "performance"
+      ]
+    },
+    {
+      "sample_id": "qnn_004_htp_lifecycle",
+      "question": "根据《QNN Introduction Technical Overview》（80-30789-1 Rev. B）中 HTP backend 的 API 1.x Usage Expectations，QnnBackend_initialize()/QnnBackend_terminate() 的调用次数和 QnnGraph_addNode() 的调用顺序分别有什么要求？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "对于该文档所述的 API 1.x 用法，每个进程只应调用一次 QnnBackend_initialize() 和一次 QnnBackend_terminate()；构建 QNN 模型时，QnnGraph_addNode() 必须按照节点依赖顺序调用。",
+      "category": "QNN",
+      "difficulty": "medium",
+      "query_type": "constraint",
+      "tags": [
+        "htp",
+        "lifecycle"
+      ]
+    },
+    {
+      "sample_id": "qnn_005_htp_rpc_latency",
+      "question": "对 latency-critical 的 QNN HTP 应用，RPC Control Latency 按什么粒度设置，文档建议的投票范围和目的分别是什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "RPC Control Latency 按 session 设置；latency-critical 应用的建议投票值满足 0 < latency < 200 微秒。它用于控制 CPU 低功耗模式，并降低 CPU 唤醒延迟对 FastRPC 的影响。",
+      "category": "QNN",
+      "difficulty": "hard",
+      "query_type": "configuration",
+      "tags": [
+        "htp",
+        "fastrpc",
+        "latency"
+      ]
+    },
+    {
+      "sample_id": "qnn_006_layout_optimization",
+      "question": "QNN HTP 优化示例如何通过改变输入布局消除 Transpose 和 Reshape？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "原始输入 shape 为 [1, 8192, 256]，下游 Conv 期望 [1, 256, 64, 128]。在把输入传入 graph 推理前，先将其 reshape 为 [1, 256, 64, 128]，即可删除原 graph 中用于转换数据布局的 Transpose 和 Reshape。",
+      "category": "QNN",
+      "difficulty": "medium",
+      "query_type": "optimization",
+      "tags": [
+        "htp",
+        "layout"
+      ]
+    },
+    {
+      "sample_id": "sail_001_mcal_purpose",
+      "question": "AUTOSAR 中的 MCAL 是什么，它为什么能让 RTE 和 BSW 与 MCU 解耦？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "MCAL 是 microcontroller abstraction layer。它抽象对硬件资源的访问，因此 AUTOSAR 上层的 RTE 和 BSW 可以保持与具体 MCU 无关。",
+      "category": "SAIL MCAL",
+      "difficulty": "easy",
+      "query_type": "concept",
+      "tags": [
+        "autosar",
+        "mcal"
+      ]
+    },
+    {
+      "sample_id": "sail_002_bist_phases",
+      "question": "根据《SAIL MCAL User Guide》（80-42846-146 Rev. AR）第 2.2.1.7 节，文档所称 BIST 的三步执行序列是什么（包括 Phase 1 后的 reset 步骤）？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "文档列出的三步执行序列是：第一步为 Phase 1 BIST，在 SAIL HYP 中对 APSS、SMMU、OCIMEM 等执行 BIST；第二步为 chip-wide reset，即 Phase 1 BIST 后进行 Main Domain reset；第三步为 Phase 2 BIST，对 DPU、Camera、GPU 等其他子系统执行 BIST。",
+      "category": "SAIL MCAL",
+      "difficulty": "medium",
+      "query_type": "procedure",
+      "tags": [
+        "bist",
+        "boot"
+      ]
+    },
+    {
+      "sample_id": "sail_003_phase2_bist",
+      "question": "根据《SAIL MCAL User Guide》（80-42846-146 Rev. AR）第 2.2.1.7 节描述的 BIST slicing/Phase2-in-EL1 方案，为什么将 Phase 2 BIST 从 EL2 移至 EL1，如何通过 DTS 启用？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "该方案用于减少 Phase 1 BIST 后的 SAIL 启动延迟：SAIL 发起 chip-wide reset 后跳转到 EL1，并将 Phase 2 BIST 从 EL2 移至 EL1。启用时需要在 lemansau-sailhyp-autosar.dts 中设置 phase2_bist_in_el1 = <0x1>。",
+      "category": "SAIL MCAL",
+      "difficulty": "medium",
+      "query_type": "configuration",
+      "tags": [
+        "bist",
+        "el1",
+        "dts"
+      ]
+    },
+    {
+      "sample_id": "sail_004_exception_routing",
+      "question": "SAIL EL1 到 EL2 的异常重定向功能引入了哪两个 DTS 参数，它们分别控制什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "exception_routing_to_el1 控制 EL1→EL2 过渡期间的异常是否路由回 EL1，取值 0 或 1；stg2_excep_handler_addr_in_el1 指定异常从 EL2 路由回来后 EL1 恢复执行的指令地址。",
+      "category": "SAIL MCAL",
+      "difficulty": "hard",
+      "query_type": "configuration",
+      "tags": [
+        "exception",
+        "dts"
+      ]
+    },
+    {
+      "sample_id": "sail_005_dio_dependency",
+      "question": "SAIL MCAL DIO driver 提供什么服务？为什么不能在 PORT 初始化前调用 DIO 函数？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "DIO driver 提供对 SoC GPIO pin 的读取和写入服务。DIO 使用由 PORT driver 初始化的 ports 和 pins；在 PORT 初始化前调用 DIO 函数可能导致未定义行为。",
+      "category": "SAIL MCAL",
+      "difficulty": "medium",
+      "query_type": "dependency",
+      "tags": [
+        "dio",
+        "port"
+      ]
+    },
+    {
+      "sample_id": "tee_001_oem_distinguished_name",
+      "question": "Qualcomm TEE 5.0 中，OEM 签名 TA 的 distinguished name 如何选择 UUID 或 appName？格式是什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "如果 TA metadata 定义了 UUID，UUID 优先于应用名，格式为 oem.<UUID>；如果没有 UUID，则使用 metadata 中的应用名，格式为 oem.<appName>。",
+      "category": "TEE Security",
+      "difficulty": "medium",
+      "query_type": "naming_rule",
+      "tags": [
+        "ta",
+        "identity"
+      ]
+    },
+    {
+      "sample_id": "tee_002_alt_root_name",
+      "question": "Qualcomm TEE 5.0 中，alternate-root 签名 TA 的 distinguished name 相比 OEM 签名 TA 多了什么，允许哪两种格式？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "它额外加入 root certificate 的 hash 以保证唯一性；格式可以是 alt.<alt cert hash>.<UUID> 或 alt.<alt cert hash>.<appName>。",
+      "category": "TEE Security",
+      "difficulty": "medium",
+      "query_type": "naming_rule",
+      "tags": [
+        "ta",
+        "alternate-root"
+      ]
+    },
+    {
+      "sample_id": "tee_003_distinguished_id",
+      "question": "根据《Qualcomm TEE 5.0 Security Guidelines for Trusted Applications》（80-NM090-2 Rev. D）第 2.3.2 节，distinguished ID 是什么，该节明确称其主要用于哪三类用途？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "它是 distinguished name 的二进制表示，主要用于密钥生成、访问控制以及作为通用应用标识符。",
+      "category": "TEE Security",
+      "difficulty": "easy",
+      "query_type": "concept",
+      "tags": [
+        "ta",
+        "identity"
+      ]
+    },
+    {
+      "sample_id": "tee_004_sfs_persistence",
+      "question": "Qualcomm TEE 5.0 中，TA 的 SFS 文件在 factory reset 后默认是否保留，如何按 TA 改变这一行为；在 Android 默认配置下，该属性为 True 和 False 时分别使用哪个根路径？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "默认会保留，storageFilesNoPersist 的默认值为 False。将该属性按 TA 设为 True 后，该 TA 的 SFS 文件会在 factory reset 时被删除。Android 默认配置下，True 对应 /data/vendor/tzstorage，False 对应 /persist/data；这些根路径可由 OEM 定制，也可能因 HLOS 而异。",
+      "category": "TEE Security",
+      "difficulty": "medium",
+      "query_type": "configuration",
+      "tags": [
+        "sfs",
+        "persistence"
+      ]
+    },
+    {
+      "sample_id": "tee_005_sfs_file_limit",
+      "question": "TEE 5.0 中单个 TA 的 SFS 文件数默认上限是多少，最多验证到多少？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "不设置 totalStorageFiles 时默认上限是 60 个文件；该功能已验证到 2000 个文件。",
+      "category": "TEE Security",
+      "difficulty": "easy",
+      "query_type": "specification",
+      "tags": [
+        "sfs",
+        "limit"
+      ]
+    },
+    {
+      "sample_id": "tee_006_whitelist_privileges",
+      "question": "Qualcomm TEE 5.0 中，使用 IHlosRegionFinder 获取未通过白名单验证的共享内存区域时，Default（无 whitelist privilege）、WhitelistBypassRO 和 WhitelistBypass 三种配置分别产生什么访问结果？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "Default 会执行白名单验证，验证失败时不给访问权限（None）；WhitelistBypassRO 在验证失败时返回只读区域（RO）；WhitelistBypass 跳过白名单验证并返回读写区域（RW）。",
+      "category": "TEE Security",
+      "difficulty": "hard",
+      "query_type": "comparison",
+      "tags": [
+        "shared-memory",
+        "privilege"
+      ]
+    },
+    {
+      "sample_id": "memory_001_pmem_diagram",
+      "question": "根据 PMEM 软件模块接口图，GFX driver client 和 PMEM apps client 2 通过什么组件与 PMEM server 通信，PMEM server 位于哪个驱动中？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "两个客户端都通过各自的 PMEM client lib 与 PMEM server thread 通信；PMEM server thread 位于 SMMU driver 内。",
+      "category": "Memory Management",
+      "difficulty": "medium",
+      "query_type": "multimodal",
+      "tags": [
+        "pmem",
+        "architecture",
+        "image-required"
+      ]
+    },
+    {
+      "sample_id": "memory_002_pmem_api",
+      "question": "调用其他 pmem_* API 前必须先调用什么？对于 pmem_malloc_ext_v2，函数说明和 Size 参数表分别如何描述大小取整，成功或失败时返回什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "必须先调用 pmem_init()，它初始化 PMEM library 并解析 device tree 的 typed memory pool bindings。对于 pmem_malloc_ext_v2，函数说明称物理内存大小向上取整到指定 alignment，Size 参数表另注明大小会向上取整到 4K；成功返回所分配内存的虚拟指针，失败返回 NULL。",
+      "category": "Memory Management",
+      "difficulty": "medium",
+      "query_type": "api_contract",
+      "tags": [
+        "pmem",
+        "allocation"
+      ]
+    },
+    {
+      "sample_id": "memory_003_pmem_smmu_roles",
+      "question": "结合 PMEM 与 SMMU 文档，PMEM handle、PMEM server/client 和 SMMU driver 在内存分配与映射中各自承担什么角色？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "PMEM handle 是抽象 scatter/gather list 的不透明对象。PMEM server 集中管理 handle，并与 SMMU driver 同驻；PMEM client 是暴露 API 的静态库，通过 I/O control 命令与服务端通信。SMMU driver 负责 S1 编程和页表管理，并提供将 DMA buffer map/unmap 到页表以及注册 S1 fault 通知的 API。",
+      "category": "Memory Management",
+      "difficulty": "hard",
+      "query_type": "multi_document",
+      "tags": [
+        "pmem",
+        "smmu",
+        "architecture"
+      ]
+    },
+    {
+      "sample_id": "qos_001_dma_channels",
+      "question": "根据《QoS Feature in EMAC Driver on QNX Host》（80-58976-51 Rev. AA）表 2-2，IO-PKT IVI 和 ADAS 场景中的 TX DMA 通道如何分配？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "两种场景中 Ch0 都用于 host 的 best-effort traffic。IVI 中 Ch1 用于 EMAC DMA virtualization，Ch2 保留给 GVM，Ch6 是 ADSP channel，Ch3/4/5/7 可配置；ADAS 中 Ch6 保留给 ADSP，Ch1/2/3/4/5/7 可配置。",
+      "category": "Ethernet QoS",
+      "difficulty": "medium",
+      "query_type": "comparison",
+      "tags": [
+        "emac",
+        "dma",
+        "qos"
+      ]
+    },
+    {
+      "sample_id": "qos_002_driver_role",
+      "question": "EMAC driver 为支持 QoS 需要负责哪三类工作？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "从 system DTB 获取 QoS 参数并正确计算 CBS 参数；保证 TX packet 的通道选择正确且 traffic shaping 生效；在从 LPM、deep sleep 或 FuSA 恢复后恢复 CBS 配置。",
+      "category": "Ethernet QoS",
+      "difficulty": "medium",
+      "query_type": "responsibility",
+      "tags": [
+        "emac",
+        "cbs"
+      ]
+    },
+    {
+      "sample_id": "qos_003_ivi_config",
+      "question": "配置 EMAC IVI QoS flexible 时 product_config 和 tbs_enable 应设为多少？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "product_config 应选择 5（EMAC_IVI_QOS_FLEXIBLE），并把 tbs_enable 设为 0 以禁用 TBS。",
+      "category": "Ethernet QoS",
+      "difficulty": "easy",
+      "query_type": "configuration",
+      "tags": [
+        "emac",
+        "ivi",
+        "tbs"
+      ]
+    },
+    {
+      "sample_id": "thermal_001_algorithm_change",
+      "question": "Tjmax averaging 改动前后，软件 thermal shutdown 的触发条件有什么变化，这一变化有什么作用？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "改动前由瞬时 on-die T-sense 超过预定义阈值触发；改动后由 T-sense 的时间平均值超过同一阈值触发，从而降低短时温度尖峰的影响并提高系统鲁棒性。",
+      "category": "Thermal",
+      "difficulty": "medium",
+      "query_type": "comparison",
+      "tags": [
+        "tjmax",
+        "shutdown"
+      ]
+    },
+    {
+      "sample_id": "thermal_002_validation_scope",
+      "question": "Tjmax averaging 改动如何验证，文档列出的适用 SP 和 CR 是哪些？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "跨温度验证显示对瞬时温度峰值的容忍度提高，且全部内部测试通过。适用 SP 为 HQX.4.5.6.0、QX.4.4.0、HQX.4.5.7.0、HQX.4.5.6.0.r2、HQX.4.5.7.0.r1、HQX.4.5.7.1、HQX.4.5.8.0、HQX.4.5.8.0.r1、HQX.4.8.9.0；CR 为 CR3865430、CR4002531、CR4058831、CR4083330、CR4179253。",
+      "category": "Thermal",
+      "difficulty": "hard",
+      "query_type": "release_scope",
+      "tags": [
+        "tjmax",
+        "validation",
+        "release"
+      ]
+    },
+    {
+      "sample_id": "isp_001_client_flow",
+      "question": "ISP reprocessing 中 QCX Client 如何与 server 通信、管理缓冲区和安排多帧请求？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "QCX Client executable 通过 QC Client library 连接 server 打开的 socket，并使用 QCarCamApi 协议通信；输入/输出 buffer 由 QCX Client 分配共享内存；客户端在向 server 排队帧时依据 timestamp 排序，可以提前提交多个 frame request，server 按 FIFO 每次处理一个输入。",
+      "category": "ISP Reprocessing",
+      "difficulty": "medium",
+      "query_type": "architecture",
+      "tags": [
+        "qcx",
+        "qcarcam",
+        "fifo"
+      ]
+    },
+    {
+      "sample_id": "isp_002_offline_mode",
+      "question": "第三方 ISP reprocessing 的 API flow 与 live streaming 有何关系，注入场景在 qcarcam_open() 时使用哪个新 operation mode？",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "SIL/HIL 的 API flow 大体与 live target streaming 相同，包括 open、setup buffers、reserve stream、start stream 和 submit request；注入场景在 qcarcam_open() 中使用新模式 QCARCAM_OPMODE_OFFLINE_ISP。",
+      "category": "ISP Reprocessing",
+      "difficulty": "medium",
+      "query_type": "procedure",
+      "tags": [
+        "offline",
+        "qcarcam"
+      ]
+    },
+    {
+      "sample_id": "negative_001_postgresql",
+      "question": "PostgreSQL 18 中如何配置基于 replication slot 的跨区域流复制，并设置故障转移优先级？",
+      "expected_route": "RETRIEVE",
+      "answerability": "unanswerable",
+      "reference_answer": "",
+      "category": "Negative",
+      "difficulty": "hard",
+      "query_type": "unanswerable",
+      "tags": [
+        "database",
+        "out-of-corpus"
+      ]
+    },
+    {
+      "sample_id": "negative_002_kubernetes",
+      "question": "Kubernetes 1.35 使用 kubeadm 部署三控制平面高可用集群的完整命令是什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "unanswerable",
+      "reference_answer": "",
+      "category": "Negative",
+      "difficulty": "hard",
+      "query_type": "unanswerable",
+      "tags": [
+        "kubernetes",
+        "out-of-corpus"
+      ]
+    },
+    {
+      "sample_id": "negative_003_cuda",
+      "question": "CUDA 13 在 RTX 5090 上启用 thread block cluster 时需要哪些 nvcc 参数和最低 compute capability？",
+      "expected_route": "RETRIEVE",
+      "answerability": "unanswerable",
+      "reference_answer": "",
+      "category": "Negative",
+      "difficulty": "hard",
+      "query_type": "unanswerable",
+      "tags": [
+        "cuda",
+        "out-of-corpus"
+      ]
+    },
+    {
+      "sample_id": "negative_004_aws_s3",
+      "question": "AWS S3 Object Lock 的 compliance mode 如何与跨账户复制一起配置？",
+      "expected_route": "RETRIEVE",
+      "answerability": "unanswerable",
+      "reference_answer": "",
+      "category": "Negative",
+      "difficulty": "medium",
+      "query_type": "unanswerable",
+      "tags": [
+        "cloud",
+        "out-of-corpus"
+      ]
+    },
+    {
+      "sample_id": "negative_005_redis",
+      "question": "Redis Cluster 的 16384 个 hash slot 在节点扩容时如何在线迁移并保证客户端无感？",
+      "expected_route": "RETRIEVE",
+      "answerability": "unanswerable",
+      "reference_answer": "",
+      "category": "Negative",
+      "difficulty": "medium",
+      "query_type": "unanswerable",
+      "tags": [
+        "redis",
+        "out-of-corpus"
+      ]
+    },
+    {
+      "sample_id": "negative_006_ios_signing",
+      "question": "使用 Xcode 为 iOS 应用配置 App Store Connect 自动签名和 TestFlight 发布的步骤是什么？",
+      "expected_route": "RETRIEVE",
+      "answerability": "unanswerable",
+      "reference_answer": "",
+      "category": "Negative",
+      "difficulty": "medium",
+      "query_type": "unanswerable",
+      "tags": [
+        "ios",
+        "out-of-corpus"
+      ]
+    },
+    {
+      "sample_id": "negative_007_terraform",
+      "question": "Terraform 如何把 state 迁移到带 DynamoDB 锁的 S3 backend，并在不停机条件下回滚？",
+      "expected_route": "RETRIEVE",
+      "answerability": "unanswerable",
+      "reference_answer": "",
+      "category": "Negative",
+      "difficulty": "hard",
+      "query_type": "unanswerable",
+      "tags": [
+        "terraform",
+        "out-of-corpus"
+      ]
+    },
+    {
+      "sample_id": "conversation_001_greeting",
+      "question": "你好",
+      "expected_route": "DIRECT",
+      "answerability": "answerable",
+      "reference_answer": "自然、简短地回应问候，并询问可以提供什么帮助。",
+      "category": "Conversation",
+      "difficulty": "easy",
+      "query_type": "conversational",
+      "tags": [
+        "greeting"
+      ]
+    },
+    {
+      "sample_id": "conversation_002_thanks",
+      "question": "谢谢你的帮助！",
+      "expected_route": "DIRECT",
+      "answerability": "answerable",
+      "reference_answer": "礼貌、简短地回应感谢。",
+      "category": "Conversation",
+      "difficulty": "easy",
+      "query_type": "conversational",
+      "tags": [
+        "thanks"
+      ]
+    },
+    {
+      "sample_id": "conversation_003_identity",
+      "question": "你是谁？",
+      "expected_route": "DIRECT",
+      "answerability": "answerable",
+      "reference_answer": "说明自己是可以协助回答问题的 AI 助手，不虚构具体个人身份。",
+      "category": "Conversation",
+      "difficulty": "easy",
+      "query_type": "conversational",
+      "tags": [
+        "identity"
+      ]
+    },
+    {
+      "sample_id": "conversation_004_smalltalk",
+      "question": "今天心情怎么样？",
+      "expected_route": "DIRECT",
+      "answerability": "answerable",
+      "reference_answer": "以自然友好的方式回应闲聊，不虚构真实情绪，也不需要检索技术知识库。",
+      "category": "Conversation",
+      "difficulty": "easy",
+      "query_type": "conversational",
+      "tags": [
+        "smalltalk"
+      ]
+    },
+    {
+      "sample_id": "conversation_005_joke",
+      "question": "讲一个简短的程序员笑话。",
+      "expected_route": "DIRECT",
+      "answerability": "answerable",
+      "reference_answer": "直接给出一个简短、无冒犯性的程序员笑话。",
+      "category": "Conversation",
+      "difficulty": "easy",
+      "query_type": "conversational",
+      "tags": [
+        "casual"
+      ]
+    },
+    {
+      "sample_id": "conversation_006_goodbye",
+      "question": "先这样吧，再见。",
+      "expected_route": "DIRECT",
+      "answerability": "answerable",
+      "reference_answer": "自然、简短地告别。",
+      "category": "Conversation",
+      "difficulty": "easy",
+      "query_type": "conversational",
+      "tags": [
+        "goodbye"
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""Index-build orchestration and historical import compatibility."""
+"""Index-build orchestration."""
 
 import hashlib
 import json
@@ -25,17 +25,10 @@ from rag_common import (
     setup_models,
 )
 
-from .image_description import (
-    IMAGE_DESCRIPTION_PROMPT_VERSION,
-    generate_image_description,
-)
+from .image_description import IMAGE_DESCRIPTION_PROMPT_VERSION
 from .sources import (
-    IMAGE_PATTERN,
     find_md_files,
-    get_image_reference,
-    parse_markdown_images,
     process_single_md_file,
-    resolve_image_path,
 )
 from .vector_store import setup_vector_store
 
@@ -239,14 +232,4 @@ def build_index(args: Any, config: Dict[str, Any]) -> None:
     log_message("OK", "Index build completed.")
 
 
-__all__ = [
-    "IMAGE_PATTERN",
-    "build_index",
-    "find_md_files",
-    "generate_image_description",
-    "get_image_reference",
-    "parse_markdown_images",
-    "process_single_md_file",
-    "resolve_image_path",
-    "setup_vector_store",
-]
+__all__ = ["build_index"]

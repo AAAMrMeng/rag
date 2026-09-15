@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
-from .checkpoint import atomic_write_json, read_json
+from kbase_storage import atomic_write_json, read_json
 from .evaluation_prompts import (
     DIMENSION_NAMES,
     EVALUATION_PROMPT_VERSION,

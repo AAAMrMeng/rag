@@ -11,7 +11,7 @@ dependencies = [
   "llama-index-embeddings-openai-like>=0.3,<0.5",
   "llama-index-vector-stores-milvus>=1.1,<2",
   "pillow>=10,<13",
-  "pymilvus>=2.6,<3",
+  "pymilvus[milvus-lite]>=2.6,<3",
   "requests>=2.31,<3",
   "tqdm>=4.66,<5",
   "transformers>=4.45,<6",
@@ -19,16 +19,22 @@ dependencies = [
 
 [project.optional-dependencies]
 feishu = ["lark-oapi>=1.7.1,<2"]
+ragas = ["ragas==0.4.3"]
 dev = ["ruff>=0.9", "pytest>=8", "mypy>=1.14"]
 
 [project.scripts]
 kbase-rag-index = "rag_index_builder.__main__:main"
 kbase-rag-query = "rag_retrieval.__main__:main"
 kbase-feishu-bot = "feishu_longconn_bot.__main__:main"
+kbase-rag-eval = "rag_evaluation.__main__:main"
+kbase-rag-eval-matrix = "rag_evaluation.run_mode_matrix:main"
 
 [tool.setuptools]
-py-modules = ["rag_runtime", "build_qa_vector_index"]
+py-modules = ["rag_runtime", "build_qa_vector_index", "kbase_storage"]
+
+[tool.setuptools.package-data]
+rag_evaluation = ["*.json", "README.md"]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["rag_common*", "rag_index_builder*", "rag_retrieval*", "feishu_longconn_bot*"]
+include = ["rag_common*", "rag_index_builder*", "rag_retrieval*", "rag_evaluation*", "feishu_longconn_bot*"]

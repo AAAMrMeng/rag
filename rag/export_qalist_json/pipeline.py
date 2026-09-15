@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
-from .checkpoint import atomic_write_json, read_json
+from kbase_storage import atomic_write_json, read_json
 from .llm_client import LLMJSONError
 from .models import RawCase
 from .prompts import (

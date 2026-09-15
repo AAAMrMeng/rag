@@ -26,7 +26,7 @@
 | `evaluation_prompts.py` | 独立评估身份、完整时间线与扣分边界、十二维标准、固定 issue taxonomy/定位字段、模型判断响应 schema 和修复提示词；不包含具体业务评估正反例。 |
 | `llm_client.py` | OpenAI 兼容 Chat Completions HTTP 客户端、结构化输出降级和传输重试。 |
 | `validation.py` | 校验 QA 成对结构、非空侧、图片引用完整性；把 `image_ref` 替换为最终路径。 |
-| `checkpoint.py` | UTF-8 JSON 的读取与原子写入。 |
+| `../kbase_storage.py` | 多工作流共用的 UTF-8 JSON/JSONL 读取与原子写入。 |
 | `pipeline.py` | case 顺序调度、图片概要缓存、语义修复重试、断点复用和最终输出。 |
 | `evaluation.py` | 读取清洗结果、匹配原始 case、图片概要缓存、逐 case 评估、issue 摘录/索引与严重等级一致性校验、确定性评分、独立断点和指标聚合。 |
 | `cli.py` / `__main__.py` | 参数、环境变量、文本/视觉客户端装配和退出码。 |

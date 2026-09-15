@@ -34,6 +34,9 @@ venv/
 /rag/qalist.xlsx
 /rag/qalist.llm*.json
 /rag/qalist_llm_images/
+/rag/*.egg-info/
+/rag/runs/
+/ragas/
 
 # Logs and editor/OS files
 *.log

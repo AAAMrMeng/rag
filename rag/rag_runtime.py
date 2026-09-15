@@ -1,6 +1,7 @@
 import os
 import threading
 from dataclasses import dataclass
+from time import perf_counter
 from typing import Any, Optional
 
 from llama_index.core import VectorStoreIndex
@@ -31,7 +32,12 @@ from rag_common.defaults import (
     DEFAULT_TOP_P,
     DEFAULT_VLLM_API_KEY,
 )
-from rag_retrieval import classify_query_route, load_hybrid_index, query_with_multimodal
+from rag_retrieval import (
+    RAGResult,
+    classify_query_route,
+    load_hybrid_index,
+    query_with_multimodal_trace,
+)
 
 
 def get_env_bool(name: str, default: bool) -> bool:
@@ -228,21 +234,60 @@ class RAGService:
         retrieval_mode: Optional[str] = None,
         rerank_enabled: Optional[bool] = None,
     ) -> str:
+        result = self.ask_with_trace(
+            question=question,
+            retrieval_top_k=retrieval_top_k,
+            use_multimodal=use_multimodal,
+            retrieval_mode=retrieval_mode,
+            rerank_enabled=rerank_enabled,
+        )
+        return result.answer.strip()
+
+    def ask_with_trace(
+        self,
+        question: str,
+        retrieval_top_k: Optional[int] = None,
+        use_multimodal: bool = True,
+        retrieval_mode: Optional[str] = None,
+        rerank_enabled: Optional[bool] = None,
+        *,
+        generate_answer: bool = True,
+    ) -> RAGResult:
+        """Run one request and expose the exact evidence and stage timings used."""
+        total_started = perf_counter()
+        route_started = perf_counter()
         route = classify_query_route(
             question=question,
             chat_endpoint=self.config.chat_endpoint,
             chat_model=self.config.chat_model,
             vllm_api_key=self.config.vllm_api_key,
         )
-        index = self.get_index() if route == "RETRIEVE" else None
-        response = query_with_multimodal(
+        route_latency_ms = (perf_counter() - route_started) * 1000
+        index = None
+        index_load_latency_ms = 0.0
+        if route == "RETRIEVE":
+            index_started = perf_counter()
+            index = self.get_index()
+            index_load_latency_ms = (perf_counter() - index_started) * 1000
+        effective_top_k = (
+            self.config.retrieval_top_k
+            if retrieval_top_k is None
+            else retrieval_top_k
+        )
+        effective_mode = (
+            self.config.retrieval_mode
+            if retrieval_mode is None
+            else retrieval_mode
+        )
+        effective_rerank = (
+            self.config.rerank_enabled
+            if rerank_enabled is None
+            else rerank_enabled
+        )
+        result = query_with_multimodal_trace(
             index=index,
             question=question,
-            retrieval_top_k=(
-                self.config.retrieval_top_k
-                if retrieval_top_k is None
-                else retrieval_top_k
-            ),
+            retrieval_top_k=effective_top_k,
             chat_endpoint=self.config.chat_endpoint,
             chat_model=self.config.chat_model,
             multimodal_endpoint=self.config.multimodal_endpoint,
@@ -255,29 +300,27 @@ class RAGService:
             hybrid_top_k=self.config.hybrid_top_k,
             rerank_endpoint=self.config.rerank_endpoint,
             rerank_model=self.config.rerank_model,
-            retrieval_mode=(
-                self.config.retrieval_mode
-                if retrieval_mode is None
-                else retrieval_mode
-            ),
-            rerank_enabled=(
-                self.config.rerank_enabled
-                if rerank_enabled is None
-                else rerank_enabled
-            ),
+            retrieval_mode=effective_mode,
+            rerank_enabled=effective_rerank,
             vllm_api_key=self.config.vllm_api_key,
             use_multimodal=use_multimodal,
             route_override=route,
+            generate_answer=generate_answer,
+            route_latency_ms=route_latency_ms,
+            index_load_latency_ms=index_load_latency_ms,
+            configuration={
+                "embedding_model": self.config.embedding_model,
+                "chat_model": self.config.chat_model,
+                "multimodal_model": self.config.multimodal_model_name,
+                "rerank_model": self.config.rerank_model,
+                "db_path": self.config.db_path,
+                "retrieval_top_k": effective_top_k,
+                "candidate_top_k": self.config.hybrid_top_k,
+                "retrieval_mode": effective_mode,
+                "rerank_enabled": effective_rerank,
+                "use_multimodal": use_multimodal,
+                "generate_answer": generate_answer,
+            },
         )
-        print(
-            "[rag-runtime] raw response:",
-            f"type={type(response).__name__}",
-            f"repr={response!r}",
-        )
-        answer = str(response).strip()
-        print(
-            "[rag-runtime] normalized answer:",
-            f"len={len(answer)}",
-            f"repr={answer!r}",
-        )
-        return answer
+        result.trace.total_latency_ms = (perf_counter() - total_started) * 1000
+        return result

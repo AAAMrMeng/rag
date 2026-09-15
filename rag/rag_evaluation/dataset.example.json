@@ -1,0 +1,38 @@
+{
+  "schema_version": "3.1",
+  "samples": [
+    {
+      "sample_id": "example_answerable_001",
+      "question": "Replace this with a question verified against the corpus.",
+      "expected_route": "RETRIEVE",
+      "answerability": "answerable",
+      "reference_answer": "Replace this with a human-verified reference answer.",
+      "category": "example",
+      "difficulty": "medium",
+      "query_type": "single_document",
+      "tags": [
+        "replace-before-use"
+      ]
+    },
+    {
+      "sample_id": "example_unanswerable_001",
+      "question": "Replace this with a technical question absent from the corpus.",
+      "expected_route": "RETRIEVE",
+      "answerability": "unanswerable",
+      "reference_answer": "",
+      "category": "negative",
+      "difficulty": "hard",
+      "query_type": "unanswerable"
+    },
+    {
+      "sample_id": "example_conversation_001",
+      "question": "你好",
+      "expected_route": "DIRECT",
+      "answerability": "answerable",
+      "reference_answer": "自然、简短地回应问候，并询问可以提供什么帮助。",
+      "category": "conversation",
+      "difficulty": "easy",
+      "query_type": "conversational"
+    }
+  ]
+}
