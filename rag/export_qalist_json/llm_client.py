@@ -88,6 +88,17 @@ class ClientConfig:
     temperature: float = 0.1
 
 
+@dataclass(frozen=True)
+class RequestSettings:
+    """Request parameters that affect model output and checkpoint reuse."""
+
+    model: str
+    service: str
+    temperature: float
+    max_tokens: int
+    response_format: str
+
+
 class OpenAICompatibleClient:
     """Minimal dependency-free client for hosted or local OpenAI-style APIs."""
 
@@ -199,3 +210,19 @@ class OpenAICompatibleClient:
             delay = self.config.retry_base_delay * (2**attempt)
             time.sleep(delay + random.uniform(0, min(0.25, delay / 4)))
         raise LLMError("Model request exhausted retries")
+
+
+def effective_request_settings(
+    client: object, fallback: RequestSettings
+) -> RequestSettings:
+    """Use the actual HTTP client's settings; custom clients supply their own fallback."""
+
+    if isinstance(client, OpenAICompatibleClient):
+        return RequestSettings(
+            model=client.config.model,
+            service=client.endpoint,
+            temperature=client.config.temperature,
+            max_tokens=client.config.max_tokens,
+            response_format=client.config.response_format,
+        )
+    return fallback

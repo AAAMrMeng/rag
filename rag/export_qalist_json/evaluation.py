@@ -16,25 +16,34 @@ from .evaluation_prompts import (
     DIMENSION_NAMES,
     EVALUATION_PROMPT_VERSION,
     EVALUATION_SYSTEM_PROMPT,
+    ISSUE_RECONCILIATION_SYSTEM_PROMPT,
+    ISSUE_VERIFICATION_SYSTEM_PROMPT,
     ISSUE_CODES,
     ISSUE_ORIGINS,
     ISSUE_SCOPES,
     ISSUE_SIDES,
     MODEL_EVALUATION_SCHEMA,
+    MODEL_ISSUE_RECONCILIATION_SCHEMA,
+    MODEL_ISSUE_VERIFICATION_SCHEMA,
     RAG_READINESS_DIMENSIONS,
     SEMANTIC_FIDELITY_DIMENSIONS,
     build_evaluation_instruction,
     build_evaluation_repair_instruction,
+    build_issue_reconciliation_instruction,
+    build_issue_reconciliation_repair_instruction,
+    build_issue_verification_instruction,
+    build_issue_verification_repair_instruction,
 )
-from .llm_client import LLMJSONError
-from .models import RawCase
-from .prompts import IMAGE_INSTRUCTION, IMAGE_SYSTEM_PROMPT, PROMPT_VERSION
+from .llm_client import LLMJSONError, RequestSettings, effective_request_settings
+from .models import RawCase, evaluation_case_fingerprint
+from .prompts import IMAGE_INSTRUCTION, IMAGE_PROMPT_VERSION, IMAGE_SYSTEM_PROMPT
 from .xlsx_reader import QalistWorkbookReader
 
 LOGGER = logging.getLogger(__name__)
-EVALUATION_SCHEMA_VERSION = "2.0"
+EVALUATION_SCHEMA_VERSION = "2.2"
 EVALUATION_SCORE_VERSION = "1.0"
 EVALUATION_CHECKPOINT_VERSION = 1
+EVALUATION_PROCESSING_SIGNATURE_VERSION = 3
 SEVERITY_SCORE_CAPS = {"critical": 40, "major": 70}
 
 
@@ -63,6 +72,9 @@ class EvaluationConfig:
     include_all_qa_sheets: bool = False
     text_service: str = ""
     vision_service: str = ""
+    temperature: float = 0.0
+    max_tokens: int = 4096
+    response_format: str = "auto"
 
 
 class QalistEvaluator:
@@ -77,6 +89,20 @@ class QalistEvaluator:
         self.config = config
         self.text_client = text_client
         self.vision_client = vision_client or text_client
+        self._text_settings = effective_request_settings(
+            self.text_client,
+            RequestSettings(
+                config.model, config.text_service, config.temperature,
+                config.max_tokens, config.response_format,
+            ),
+        )
+        self._vision_settings = effective_request_settings(
+            self.vision_client,
+            RequestSettings(
+                config.vision_model, config.vision_service, config.temperature,
+                config.max_tokens, config.response_format,
+            ),
+        )
 
     def run(self) -> dict[str, Any]:
         payload = read_json(self.config.input_path, None)
@@ -106,6 +132,12 @@ class QalistEvaluator:
         self._validate_case_uids(cleaned_cases)
         source_path = Path(source_path)
         raw_map = {case.case_uid: case for case in raw_cases}
+        active_hashes = {
+            case["case_uid"]: evaluation_case_fingerprint(
+                case, raw_map.get(case["case_uid"])
+            )
+            for case in cleaned_cases
+        }
         state = self._load_state()
         signature = self._processing_signature(source_path)
         state.update(
@@ -117,6 +149,7 @@ class QalistEvaluator:
                 "evaluated_fingerprint": self._file_fingerprint(self.config.input_path),
                 "source_file": str(source_path.resolve()),
                 "source_fingerprint": self._file_fingerprint(source_path),
+                "processing_signature_version": EVALUATION_PROCESSING_SIGNATURE_VERSION,
                 "processing_signature": signature,
                 "planned_case_uids": [case["case_uid"] for case in cleaned_cases],
             }
@@ -126,7 +159,7 @@ class QalistEvaluator:
         for index, cleaned_case in enumerate(cleaned_cases, start=1):
             case_uid = cleaned_case["case_uid"]
             raw_case = raw_map.get(case_uid)
-            source_hash = self._case_hash(cleaned_case, raw_case)
+            source_hash = active_hashes[case_uid]
             previous = state["cases"].get(case_uid, {})
             reusable = (
                 previous.get("source_hash") == source_hash
@@ -153,14 +186,14 @@ class QalistEvaluator:
                 entry.update({"status": "failed", "result": None, "error": str(exc)})
                 LOGGER.exception("Evaluation failed for case %s", case_uid)
                 atomic_write_json(self.config.checkpoint_path, state)
-                self._write_output(cleaned_cases, source_path, state)
+                self._write_output(cleaned_cases, source_path, state, active_hashes)
                 if self.config.fail_fast:
                     raise
                 continue
             atomic_write_json(self.config.checkpoint_path, state)
-            self._write_output(cleaned_cases, source_path, state)
+            self._write_output(cleaned_cases, source_path, state, active_hashes)
 
-        return self._write_output(cleaned_cases, source_path, state)
+        return self._write_output(cleaned_cases, source_path, state, active_hashes)
 
     def _evaluate_one(
         self,
@@ -198,6 +231,7 @@ class QalistEvaluator:
         ]
         raw_response = ""
         validation_errors: list[str] = []
+        confirmed_issues: list[dict[str, Any]] = []
         for semantic_attempt in range(self.config.semantic_retries + 1):
             try:
                 response, raw_response = self.text_client.complete_json(
@@ -214,11 +248,92 @@ class QalistEvaluator:
                 result = None
                 validation_errors = [str(exc)]
             if result is not None:
-                return {
-                    "case_uid": cleaned_case["case_uid"],
-                    "source": cleaned_case.get("source", {}),
-                    **result,
+                claims = [
+                    {"issue_index": index, "issue": issue}
+                    for index, issue in enumerate(result["issues"])
+                ]
+                judgments: list[dict[str, Any]] = []
+                if claims:
+                    judgments = self._verify_issues(
+                        original_case_payload, cleaned_case, claims
+                    )
+                    state["cases"][cleaned_case["case_uid"]].setdefault(
+                        "issue_verification_history", []
+                    ).append(
+                        {
+                            "evaluation_attempt": semantic_attempt,
+                            "claims": claims,
+                            "judgments": judgments,
+                        }
+                    )
+                    atomic_write_json(self.config.checkpoint_path, state)
+                    uncertain = [
+                        item for item in judgments if item["verdict"] == "uncertain"
+                    ]
+                    if uncertain:
+                        raise ValueError(
+                            "评估问题的完整语境复核不确定，需人工复核: "
+                            + "; ".join(
+                                f"issues[{item['issue_index']}] {item['reason']}"
+                                for item in uncertain
+                            )
+                        )
+                supported_current = [
+                    claims[item["issue_index"]]
+                    for item in judgments if item["verdict"] == "supported"
+                ]
+                current_identities = {
+                    _issue_identity(claim["issue"]) for claim in supported_current
                 }
+                prior_claims = [
+                    {"claim_index": index, "issue": issue}
+                    for index, issue in enumerate(confirmed_issues)
+                    if _issue_identity(issue) not in current_identities
+                ]
+                retention_errors: list[str] = []
+                still_valid: list[dict[str, Any]] = []
+                if prior_claims:
+                    reconciliation = self._reconcile_confirmed_issues(
+                        original_case_payload, cleaned_case, prior_claims,
+                        supported_current,
+                    )
+                    state["cases"][cleaned_case["case_uid"]].setdefault(
+                        "issue_reconciliation_history", []
+                    ).append(
+                        {
+                            "evaluation_attempt": semantic_attempt,
+                            "prior_claims": prior_claims,
+                            "current_supported_issues": supported_current,
+                            "judgments": reconciliation,
+                        }
+                    )
+                    atomic_write_json(self.config.checkpoint_path, state)
+                    for item in reconciliation:
+                        prior = confirmed_issues[item["claim_index"]]
+                        if item["verdict"] == "uncertain":
+                            raise ValueError(
+                                "已确认评估问题的重判核对不确定，需人工复核: "
+                                f"claim[{item['claim_index']}] {item['reason']}"
+                            )
+                        if item["verdict"] == "still_valid":
+                            still_valid.append(prior)
+                            retention_errors.append(
+                                "重判遗漏了先前已获支持的 issue "
+                                f"{json.dumps(prior, ensure_ascii=False)}: {item['reason']}"
+                            )
+                confirmed_issues = [
+                    claim["issue"] for claim in supported_current
+                ] + still_valid
+                validation_errors = [
+                    f"issues[{item['issue_index']}] 完整语境复核不支持该问题: {item['reason']}"
+                    for item in judgments if item["verdict"] == "unsupported"
+                ] + retention_errors
+                if not validation_errors:
+                    return {
+                        "case_uid": cleaned_case["case_uid"],
+                        "source": cleaned_case.get("source", {}),
+                        **result,
+                    }
             if semantic_attempt < self.config.semantic_retries:
                 messages.extend(
                     [
@@ -232,6 +347,95 @@ class QalistEvaluator:
                     ]
                 )
         raise ValueError("评估模型输出未通过校验: " + "; ".join(validation_errors))
+
+    def _verify_issues(
+        self,
+        original_case: dict[str, Any],
+        cleaned_case: dict[str, Any],
+        claims: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": ISSUE_VERIFICATION_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": build_issue_verification_instruction(
+                    original_case, cleaned_case, claims
+                ),
+            },
+        ]
+        errors: list[str] = []
+        for attempt in range(self.config.semantic_retries + 1):
+            try:
+                response, raw_response = self.text_client.complete_json(
+                    messages, MODEL_ISSUE_VERIFICATION_SCHEMA
+                )
+                judgments, errors = validate_issue_verification_response(
+                    response, [claim["issue_index"] for claim in claims]
+                )
+            except LLMJSONError as exc:
+                raw_response = exc.raw_text
+                judgments = None
+                errors = [str(exc)]
+            if judgments is not None:
+                return judgments
+            if attempt < self.config.semantic_retries:
+                messages.extend(
+                    [
+                        {"role": "assistant", "content": raw_response},
+                        {
+                            "role": "user",
+                            "content": build_issue_verification_repair_instruction(
+                                raw_response, errors
+                            ),
+                        },
+                    ]
+                )
+        raise ValueError("评估问题复核未通过校验: " + "; ".join(errors))
+
+    def _reconcile_confirmed_issues(
+        self,
+        original_case: dict[str, Any],
+        cleaned_case: dict[str, Any],
+        prior_claims: list[dict[str, Any]],
+        current_supported_issues: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": ISSUE_RECONCILIATION_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": build_issue_reconciliation_instruction(
+                    original_case, cleaned_case, prior_claims, current_supported_issues
+                ),
+            },
+        ]
+        errors: list[str] = []
+        for attempt in range(self.config.semantic_retries + 1):
+            try:
+                response, raw_response = self.text_client.complete_json(
+                    messages, MODEL_ISSUE_RECONCILIATION_SCHEMA
+                )
+                judgments, errors = validate_issue_reconciliation_response(
+                    response, prior_claims, current_supported_issues
+                )
+            except LLMJSONError as exc:
+                raw_response = exc.raw_text
+                judgments = None
+                errors = [str(exc)]
+            if judgments is not None:
+                return judgments
+            if attempt < self.config.semantic_retries:
+                messages.extend(
+                    [
+                        {"role": "assistant", "content": raw_response},
+                        {
+                            "role": "user",
+                            "content": build_issue_reconciliation_repair_instruction(
+                                raw_response, errors
+                            ),
+                        },
+                    ]
+                )
+        raise ValueError("已确认评估问题的重判核对未通过校验: " + "; ".join(errors))
 
     def _original_case_payload(
         self, raw_case: RawCase | None, summaries: dict[str, str]
@@ -287,6 +491,7 @@ class QalistEvaluator:
             "evaluated_fingerprint": "",
             "source_file": "",
             "source_fingerprint": "",
+            "processing_signature_version": EVALUATION_PROCESSING_SIGNATURE_VERSION,
             "processing_signature": "",
             "planned_case_uids": [],
             "cases": {},
@@ -307,12 +512,18 @@ class QalistEvaluator:
         cleaned_cases: list[dict[str, Any]],
         source_path: Path,
         state: dict[str, Any],
+        active_hashes: dict[str, str],
     ) -> dict[str, Any]:
         results: list[dict[str, Any]] = []
         failures: list[dict[str, str]] = []
         for case in cleaned_cases:
             case_uid = case["case_uid"]
             entry = state["cases"].get(case_uid, {})
+            if (
+                entry.get("source_hash") != active_hashes[case_uid]
+                or entry.get("processing_signature") != state["processing_signature"]
+            ):
+                continue
             if entry.get("status") == "completed" and isinstance(entry.get("result"), dict):
                 results.append(entry["result"])
             elif entry.get("status") == "failed":
@@ -332,20 +543,29 @@ class QalistEvaluator:
         return payload
 
     def _processing_signature(self, source_path: Path) -> str:
+        text_settings = self._text_settings
+        vision_settings = self._vision_settings
+        signature_data = {
+            "evaluation_schema": EVALUATION_SCHEMA_VERSION,
+            "evaluation_prompt": EVALUATION_PROMPT_VERSION,
+            "evaluation_score": EVALUATION_SCORE_VERSION,
+            "processing_signature_version": EVALUATION_PROCESSING_SIGNATURE_VERSION,
+            "cleaning_image_prompt": IMAGE_PROMPT_VERSION,
+            "model": text_settings.model,
+            "vision_model": vision_settings.model,
+            "include_all_qa_sheets": self.config.include_all_qa_sheets,
+            "text_service": text_settings.service,
+            "vision_service": vision_settings.service,
+            "temperature": text_settings.temperature,
+            "max_tokens": text_settings.max_tokens,
+            "response_format": text_settings.response_format,
+            "vision_temperature": vision_settings.temperature,
+            "vision_max_tokens": vision_settings.max_tokens,
+            "source_file": str(source_path.resolve()),
+            "image_dir": str(self.config.image_dir.resolve()),
+        }
         material = json.dumps(
-            {
-                "evaluation_schema": EVALUATION_SCHEMA_VERSION,
-                "evaluation_prompt": EVALUATION_PROMPT_VERSION,
-                "evaluation_score": EVALUATION_SCORE_VERSION,
-                "cleaning_image_prompt": PROMPT_VERSION,
-                "model": self.config.model,
-                "vision_model": self.config.vision_model,
-                "include_all_qa_sheets": self.config.include_all_qa_sheets,
-                "text_service": self.config.text_service,
-                "vision_service": self.config.vision_service,
-                "source_file": str(source_path.resolve()),
-                "image_dir": str(self.config.image_dir.resolve()),
-            },
+            signature_data,
             sort_keys=True,
         ).encode("utf-8")
         return hashlib.sha256(material).hexdigest()
@@ -354,28 +574,16 @@ class QalistEvaluator:
         material = "\0".join(
             (
                 image_sha256,
-                self.config.vision_model,
-                self.config.vision_service,
+                self._vision_settings.model,
+                self._vision_settings.service,
                 EVALUATION_PROMPT_VERSION,
-                PROMPT_VERSION,
+                IMAGE_PROMPT_VERSION,
+                str(EVALUATION_PROCESSING_SIGNATURE_VERSION),
+                repr(self._vision_settings.temperature),
+                str(self._vision_settings.max_tokens),
             )
         ).encode("utf-8")
         return hashlib.sha256(material).hexdigest()
-
-    @staticmethod
-    def _case_hash(cleaned_case: dict[str, Any], raw_case: RawCase | None) -> str:
-        raw_payload: dict[str, Any] | None = None
-        if raw_case is not None:
-            raw_payload = {
-                "uid": raw_case.case_uid,
-                "source": raw_case.source_metadata(),
-                "fields": raw_case.fields,
-                "images": [image.sha256 for image in raw_case.images],
-            }
-        payload = {"cleaned_case": cleaned_case, "raw_case": raw_payload}
-        return hashlib.sha256(
-            json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
-        ).hexdigest()
 
     @staticmethod
     def _file_fingerprint(path: Path) -> str:
@@ -523,18 +731,6 @@ def validate_evaluation_response(
                 errors.append(f"issues[{index}].cleaned_excerpt 不存在于 cleaned_case")
             if not isinstance(description, str) or not description.strip():
                 errors.append(f"issues[{index}].description 必须是非空字符串")
-            if origin == "source_limitation" and scope != "rag_readiness":
-                errors.append(
-                    f"issues[{index}] 的 source_limitation 只能影响 rag_readiness"
-                )
-            if code == "source_information_insufficient" and origin != "source_limitation":
-                errors.append(
-                    f"issues[{index}].source_information_insufficient 必须来自 source_limitation"
-                )
-            if code == "missing_valid_qa" and (side != "case" or qa_pair_index is not None):
-                errors.append(
-                    f"issues[{index}].missing_valid_qa 必须定位为 case 级且索引为 null"
-                )
             if len(errors) == issue_error_count:
                 cleaned_issues.append(
                     {
@@ -610,6 +806,123 @@ def _contains_text(value: Any, excerpt: str) -> bool:
     if isinstance(value, list):
         return any(_contains_text(item, excerpt) for item in value)
     return False
+
+
+def _issue_identity(issue: dict[str, Any]) -> tuple[Any, ...]:
+    """Ignore description wording while retaining score-affecting issue fields."""
+
+    return tuple(
+        issue[key]
+        for key in (
+            "code", "severity", "scope", "origin", "qa_pair_index", "side",
+            "original_excerpt", "cleaned_excerpt",
+        )
+    )
+
+
+def validate_issue_verification_response(
+    response: Any, expected_indices: list[int]
+) -> tuple[list[dict[str, Any]] | None, list[str]]:
+    """Validate independent judgments without treating claims as source evidence."""
+
+    if not isinstance(response, dict) or set(response) != {"judgments"}:
+        return None, ["复核响应必须且只能包含 judgments"]
+    judgments = response["judgments"]
+    if not isinstance(judgments, list):
+        return None, ["judgments 必须是数组"]
+    errors: list[str] = []
+    by_index: dict[int, dict[str, Any]] = {}
+    for position, item in enumerate(judgments):
+        if not isinstance(item, dict) or set(item) != {"issue_index", "verdict", "reason"}:
+            errors.append(f"judgments[{position}] 结构不合法")
+            continue
+        index = item["issue_index"]
+        if type(index) is not int or index not in expected_indices or index in by_index:
+            errors.append(f"judgments[{position}].issue_index 缺失、重复或越界")
+            continue
+        if not isinstance(item["verdict"], str) or item["verdict"] not in {
+            "supported", "unsupported", "uncertain"
+        }:
+            errors.append(f"judgments[{position}].verdict 不合法")
+            continue
+        if not isinstance(item["reason"], str) or not item["reason"].strip():
+            errors.append(f"judgments[{position}].reason 必须为非空字符串")
+            continue
+        by_index[index] = item
+    if set(by_index) != set(expected_indices):
+        errors.append("复核结果未覆盖所有 issue")
+    if errors:
+        return None, errors
+    return [by_index[index] for index in expected_indices], []
+
+
+def validate_issue_reconciliation_response(
+    response: Any,
+    prior_claims: list[dict[str, Any]],
+    current_supported_issues: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]] | None, list[str]]:
+    """Require every missing confirmed claim to be accounted for explicitly."""
+
+    if not isinstance(response, dict) or set(response) != {"judgments"}:
+        return None, ["重判核对响应必须且只能包含 judgments"]
+    judgments = response["judgments"]
+    if not isinstance(judgments, list):
+        return None, ["judgments 必须是数组"]
+    expected = {claim["claim_index"]: claim["issue"] for claim in prior_claims}
+    supported = {
+        claim["issue_index"]: claim["issue"] for claim in current_supported_issues
+    }
+    errors: list[str] = []
+    by_index: dict[int, dict[str, Any]] = {}
+    used_replacements: set[int] = set()
+    for position, item in enumerate(judgments):
+        if not isinstance(item, dict) or set(item) != {
+            "claim_index", "verdict", "replacement_issue_index", "reason"
+        }:
+            errors.append(f"judgments[{position}] 结构不合法")
+            continue
+        index = item["claim_index"]
+        if type(index) is not int or index not in expected or index in by_index:
+            errors.append(f"judgments[{position}].claim_index 缺失、重复或越界")
+            continue
+        verdict = item["verdict"]
+        if not isinstance(verdict, str) or verdict not in {
+            "equivalent", "retracted", "still_valid", "uncertain"
+        }:
+            errors.append(f"judgments[{position}].verdict 不合法")
+            continue
+        replacement = item["replacement_issue_index"]
+        if verdict == "equivalent":
+            if (
+                type(replacement) is not int
+                or replacement not in supported
+                or replacement in used_replacements
+            ):
+                errors.append(f"judgments[{position}].replacement_issue_index 无效或重复")
+                continue
+            prior = expected[index]
+            current = supported[replacement]
+            if any(
+                prior[key] != current[key]
+                for key in ("code", "severity", "scope", "origin")
+            ):
+                errors.append(
+                    f"judgments[{position}] 等价 issue 的分类或评分字段不一致"
+                )
+                continue
+            used_replacements.add(replacement)
+        elif replacement is not None:
+            errors.append(f"judgments[{position}].replacement_issue_index 必须为 null")
+            continue
+        if not isinstance(item["reason"], str) or not item["reason"].strip():
+            errors.append(f"judgments[{position}].reason 必须为非空字符串")
+            continue
+        by_index[index] = item
+    if set(by_index) != set(expected):
+        errors.append("重判核对结果未覆盖所有先前获支持的 issue")
+    if errors:
+        return None, errors
+    return [by_index[claim["claim_index"]] for claim in prior_claims], []
 
 
 def _dimension_gate_status(dimensions: dict[str, int]) -> tuple[bool, bool]:

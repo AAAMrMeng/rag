@@ -28,6 +28,31 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--api-retries", type=int, default=3)
     parser.add_argument("--semantic-retries", type=int, default=2)
+    parser.add_argument("--audit-retries", type=int, default=1)
+    parser.add_argument("--max-repair-rounds", type=int, default=1)
+    parser.add_argument(
+        "--retry-review", action="store_true",
+        help="Reprocess review_required cases while reusing completed/discarded cases.",
+    )
+    parser.add_argument(
+        "--no-coverage-audit", action="store_true",
+        help="Disable independent evidence/coverage audit (not recommended for production).",
+    )
+    parser.add_argument(
+        "--audit-report", type=Path, default=Path("qalist.llm.audit.json"),
+        help="Write per-case audit decisions and review queue to this JSON file.",
+    )
+    parser.add_argument("--baseline-cleaned", type=Path)
+    parser.add_argument("--baseline-evaluation", type=Path)
+    parser.add_argument("--baseline-evaluation-checkpoint", type=Path)
+    parser.add_argument(
+        "--reclean-evaluation-failures", action="store_true",
+        help="Also re-clean baseline cases whose evaluation failed (default: leave for re-evaluation).",
+    )
+    parser.add_argument(
+        "--extra-target-uids", type=Path,
+        help="JSON array or newline list of additional raw case_uids to reprocess.",
+    )
     parser.add_argument("--max-tokens", type=int, default=8192)
     parser.add_argument("--temperature", type=float, default=0.1)
     parser.add_argument(
@@ -57,10 +82,29 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--base-url 或环境变量 QALIST_BASE_URL 必须提供")
     if not args.model:
         raise SystemExit("--model 或环境变量 QALIST_MODEL 必须提供")
-    if args.api_retries < 0 or args.semantic_retries < 0:
+    if min(args.api_retries, args.semantic_retries, args.audit_retries, args.max_repair_rounds) < 0:
         raise SystemExit("重试次数不能为负数")
     if args.max_cases is not None and args.max_cases < 1:
         raise SystemExit("--max-cases 必须大于 0")
+    baseline_paths = (
+        args.baseline_cleaned,
+        args.baseline_evaluation,
+        args.baseline_evaluation_checkpoint,
+    )
+    if any(path is not None for path in baseline_paths) != all(
+        path is not None for path in baseline_paths
+    ):
+        raise SystemExit("增量模式必须同时提供三个 --baseline-* 文件")
+    if args.extra_target_uids and not args.baseline_cleaned:
+        raise SystemExit("--extra-target-uids 只能用于增量模式")
+    if args.reclean_evaluation_failures and not args.baseline_cleaned:
+        raise SystemExit("--reclean-evaluation-failures 只能用于增量模式")
+    destinations = [args.output, args.checkpoint, args.audit_report]
+    if len({path.resolve() for path in destinations}) != len(destinations):
+        raise SystemExit("--output、--checkpoint 和 --audit-report 必须使用不同路径")
+    inputs = [args.input] + [path for path in baseline_paths if path is not None]
+    if {path.resolve() for path in destinations} & {path.resolve() for path in inputs}:
+        raise SystemExit("输出文件不能覆盖源 XLSX 或基线文件")
 
     common = dict(
         timeout=args.timeout,
@@ -102,11 +146,26 @@ def main(argv: list[str] | None = None) -> int:
         include_all_qa_sheets=args.include_all_qa_sheets,
         text_service=text_client.endpoint,
         vision_service=vision_client.endpoint,
+        temperature=args.temperature,
+        max_tokens=args.max_tokens,
+        response_format=args.response_format,
+        coverage_audit=not args.no_coverage_audit,
+        audit_retries=args.audit_retries,
+        max_repair_rounds=args.max_repair_rounds,
+        audit_report_path=args.audit_report,
+        baseline_cleaned_path=args.baseline_cleaned,
+        baseline_evaluation_path=args.baseline_evaluation,
+        baseline_evaluation_checkpoint_path=args.baseline_evaluation_checkpoint,
+        extra_target_uids_path=args.extra_target_uids,
+        retry_review=args.retry_review,
+        reclean_evaluation_failures=args.reclean_evaluation_failures,
     )
     result = QalistExporter(config, text_client, vision_client).run()
     summary = result.get("run_summary", {})
     logging.info(
-        "完成：计划 %(planned)s，导出 %(exported)s，丢弃 %(discarded)s，失败 %(failed)s",
+        "完成：计划 %(planned)s，导出 %(exported)s，QA 对 %(qa_pairs)s，丢弃 %(discarded)s，"
+        "待复核 %(review_required)s，跳过 %(skipped)s，失败 %(failed)s，"
+        "本次计划 case 导出率 %(planned_case_export_rate).2f%%",
         summary,
     )
     return 1 if summary.get("failed") else 0

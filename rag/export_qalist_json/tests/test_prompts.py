@@ -5,6 +5,7 @@ import unittest
 from export_qalist_json.prompts import (
     CLEANING_SYSTEM_PROMPT,
     IMAGE_INSTRUCTION,
+    IMAGE_PROMPT_VERSION,
     PROMPT_VERSION,
     build_cleaning_instruction,
     build_repair_instruction,
@@ -26,7 +27,15 @@ class PromptContractTests(unittest.TestCase):
         )
 
     def test_prompt_version_changes_processing_signature(self) -> None:
-        self.assertEqual(PROMPT_VERSION, "1.2")
+        self.assertEqual(PROMPT_VERSION, "1.3")
+        self.assertEqual(IMAGE_PROMPT_VERSION, "1.2")
+
+    def test_partial_compound_questions_are_narrowed_without_inventing_questions(self) -> None:
+        instruction = self._instruction()
+        self.assertIn("复合问题仅部分得到回答时，必须收窄", instruction)
+        self.assertIn("从 question 删除该子问题", instruction)
+        self.assertIn("复合 question 中的每个问句和并列需求", instruction)
+        self.assertNotIn("不得拼凑、缩小、改造或另造问题", instruction)
 
     def test_system_prompt_establishes_case_only_evidence_boundary(self) -> None:
         self.assertIn("以下优先级不可颠倒", CLEANING_SYSTEM_PROMPT)

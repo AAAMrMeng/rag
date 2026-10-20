@@ -16,7 +16,7 @@
     "failures"
   ],
   "properties": {
-    "evaluation_schema_version": {"const": "2.0"},
+    "evaluation_schema_version": {"const": "2.2"},
     "evaluation_prompt_version": {"type": "string", "minLength": 1},
     "evaluation_score_version": {"const": "1.0"},
     "generated_at": {"type": "string", "format": "date-time"},

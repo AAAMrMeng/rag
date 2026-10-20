@@ -132,6 +132,9 @@ def main(argv: list[str] | None = None) -> int:
         include_all_qa_sheets=args.include_all_qa_sheets,
         text_service=text_client.endpoint,
         vision_service=vision_client.endpoint,
+        temperature=args.temperature,
+        max_tokens=args.max_tokens,
+        response_format=args.response_format,
     )
     result = QalistEvaluator(config, text_client, vision_client).run()
     summary = result["summary"]
