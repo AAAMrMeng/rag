@@ -30,7 +30,7 @@ kbase-rag-eval = "rag_evaluation.__main__:main"
 kbase-rag-eval-matrix = "rag_evaluation.run_mode_matrix:main"
 
 [tool.setuptools]
-py-modules = ["rag_runtime", "build_qa_vector_index", "kbase_storage"]
+py-modules = ["rag_runtime", "kbase_storage"]
 
 [tool.setuptools.package-data]
 rag_evaluation = ["*.json", "README.md"]
