@@ -7,7 +7,12 @@ import logging
 import os
 from pathlib import Path
 
-from .llm_client import ClientConfig, OpenAICompatibleClient
+from .llm_client import (
+    DEFAULT_CLEANING_USAGE_LOG,
+    ClientConfig,
+    OpenAICompatibleClient,
+    UsageRecorder,
+)
 from .pipeline import ExportConfig, QalistExporter
 
 
@@ -18,6 +23,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--input", type=Path, default=Path("qalist.xlsx"))
     parser.add_argument("--output", type=Path, default=Path("qalist.llm.cleaned.json"))
     parser.add_argument("--checkpoint", type=Path, default=Path("qalist.llm.resume.json"))
+    parser.add_argument(
+        "--usage-log", type=Path, default=DEFAULT_CLEANING_USAGE_LOG,
+        help="Append per-request token usage as JSONL (default: %(default)s).",
+    )
     parser.add_argument("--image-dir", type=Path, default=Path("qalist_llm_images"))
     parser.add_argument("--base-url", default=os.getenv("QALIST_BASE_URL", ""))
     parser.add_argument("--api-key", default=os.getenv("QALIST_API_KEY", ""))
@@ -105,6 +114,10 @@ def main(argv: list[str] | None = None) -> int:
     inputs = [args.input] + [path for path in baseline_paths if path is not None]
     if {path.resolve() for path in destinations} & {path.resolve() for path in inputs}:
         raise SystemExit("输出文件不能覆盖源 XLSX 或基线文件")
+    usage_path = args.usage_log
+    if usage_path.resolve() in {path.resolve() for path in destinations + inputs}:
+        raise SystemExit("--usage-log 不能与输入、输出、断点或审计文件共用路径")
+    usage_recorder = UsageRecorder(usage_path)
 
     common = dict(
         timeout=args.timeout,
@@ -112,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
         response_format=args.response_format,
         max_tokens=args.max_tokens,
         temperature=args.temperature,
+        usage_recorder=usage_recorder,
     )
     text_client = OpenAICompatibleClient(
         ClientConfig(
@@ -129,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
             base_url=vision_base_url,
             api_key=vision_api_key,
             model=vision_model,
+            usage_client_role="vision",
             **common,
         )
     )
@@ -160,7 +175,10 @@ def main(argv: list[str] | None = None) -> int:
         retry_review=args.retry_review,
         reclean_evaluation_failures=args.reclean_evaluation_failures,
     )
-    result = QalistExporter(config, text_client, vision_client).run()
+    try:
+        result = QalistExporter(config, text_client, vision_client).run()
+    finally:
+        logging.info("模型用量日志 %s；本次运行汇总 %s", usage_path, usage_recorder.summary())
     summary = result.get("run_summary", {})
     logging.info(
         "完成：计划 %(planned)s，导出 %(exported)s，QA 对 %(qa_pairs)s，丢弃 %(discarded)s，"
@@ -168,4 +186,4 @@ def main(argv: list[str] | None = None) -> int:
         "本次计划 case 导出率 %(planned_case_export_rate).2f%%",
         summary,
     )
-    return 1 if summary.get("failed") else 0
+    return 1 if summary.get("failed") or usage_recorder.write_failures else 0

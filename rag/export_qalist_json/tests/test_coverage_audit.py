@@ -152,7 +152,7 @@ class CoverageAuditTests(unittest.TestCase):
         self.assertTrue(any("必须引用未匹配的已回答需求" in error for error in errors))
 
     def test_prompts_limit_partial_answers_to_answered_subquestions(self) -> None:
-        self.assertEqual(AUDIT_VERSION, "1.3")
+        self.assertEqual(AUDIT_VERSION, "1.4")
         instruction = build_audit_instruction(self.original, self.candidate)
         self.assertIn("先拆分复合问题", instruction)
         self.assertIn("候选 question 未混入原文未回答的子问题", instruction)

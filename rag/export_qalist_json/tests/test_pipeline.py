@@ -144,6 +144,19 @@ class PipelineTests(unittest.TestCase):
                     if "response_format" not in changes:
                         self.assertNotEqual(changed._image_cache_key("image-digest"), image_key)
 
+    def test_cleaning_and_audit_versions_invalidate_results_not_image_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = self._config(Path(directory))
+            original = QalistExporter(config, FakeClient([]))
+            signature = original._processing_signature()
+            image_key = original._image_cache_key("image-digest")
+            for version_name in ("PROMPT_VERSION", "AUDIT_VERSION"):
+                with self.subTest(version=version_name):
+                    with patch(f"export_qalist_json.pipeline.{version_name}", "future-version"):
+                        changed = QalistExporter(config, FakeClient([]))
+                        self.assertNotEqual(changed._processing_signature(), signature)
+                        self.assertEqual(changed._image_cache_key("image-digest"), image_key)
+
     def test_image_prompt_version_change_reprocesses_completed_case(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -24,7 +24,7 @@ from .coverage_audit import (
     build_unattributed_question_repair_instruction,
     validate_audit_response,
 )
-from .llm_client import LLMJSONError, RequestSettings, effective_request_settings
+from .llm_client import LLMJSONError, RequestSettings, effective_request_settings, usage_context
 from .models import RawCase, raw_case_fingerprint
 from .prompts import (
     CLEANING_SYSTEM_PROMPT,
@@ -224,7 +224,8 @@ class QalistExporter:
             state["cases"][case.case_uid] = entry
             atomic_write_json(self.config.checkpoint_path, state)
             try:
-                outcome = self._process_one(case, state)
+                with usage_context(case_uid=case.case_uid):
+                    outcome = self._process_one(case, state)
                 entry.update({**outcome, "error": None})
             except Exception as exc:  # noqa: BLE001 - each case must be checkpointed
                 failed += 1
@@ -273,12 +274,13 @@ class QalistExporter:
             cache_key = self._image_cache_key(image.sha256)
             summary = state["image_descriptions"].get(cache_key)
             if not summary:
-                summary = self.vision_client.describe_image(
-                    image.path,
-                    image.mime_type,
-                    IMAGE_SYSTEM_PROMPT,
-                    IMAGE_INSTRUCTION,
-                ).strip()
+                with usage_context(stage="image_summary"):
+                    summary = self.vision_client.describe_image(
+                        image.path,
+                        image.mime_type,
+                        IMAGE_SYSTEM_PROMPT,
+                        IMAGE_INSTRUCTION,
+                    ).strip()
                 if not summary:
                     raise ValueError(f"图片 {image.source_cell} 的概要为空")
                 state["image_descriptions"][cache_key] = summary
@@ -382,9 +384,10 @@ class QalistExporter:
         raw_response = ""
         for semantic_attempt in range(self.config.semantic_retries + 1):
             try:
-                response, raw_response = self.text_client.complete_json(
-                    messages, MODEL_RESPONSE_SCHEMA
-                )
+                with usage_context(stage="clean_candidate"):
+                    response, raw_response = self.text_client.complete_json(
+                        messages, MODEL_RESPONSE_SCHEMA
+                    )
                 pairs, validation_errors = validate_and_resolve(
                     response,
                     case.images,
@@ -424,9 +427,10 @@ class QalistExporter:
         repairable_invalid_audit = False
         for attempt in range(self.config.audit_retries + 1):
             try:
-                response, raw_response = self.text_client.complete_json(
-                    messages, MODEL_AUDIT_SCHEMA
-                )
+                with usage_context(stage="coverage_audit"):
+                    response, raw_response = self.text_client.complete_json(
+                        messages, MODEL_AUDIT_SCHEMA
+                    )
                 audit, errors = validate_audit_response(
                     response, case_payload, candidate
                 )

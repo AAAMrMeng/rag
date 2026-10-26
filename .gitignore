@@ -33,6 +33,9 @@ venv/
 /rag/image_descriptions_cache.json
 /rag/qalist.xlsx
 /rag/qalist.llm*.json
+# Preserve historical output-adjacent usage logs as local data.
+/rag/qalist*.usage.jsonl
+/model_usage_logs/
 /rag/qalist_llm_images/
 /rag/*.egg-info/
 /rag/runs/

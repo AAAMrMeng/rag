@@ -8,7 +8,12 @@ import os
 from pathlib import Path
 
 from .evaluation import EvaluationConfig, QalistEvaluator
-from .llm_client import ClientConfig, OpenAICompatibleClient
+from .llm_client import (
+    DEFAULT_EVALUATION_USAGE_LOG,
+    ClientConfig,
+    OpenAICompatibleClient,
+    UsageRecorder,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -23,6 +28,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path, default=Path("qalist.llm.evaluation.json"))
     parser.add_argument(
         "--checkpoint", type=Path, default=Path("qalist.llm.evaluation.resume.json")
+    )
+    parser.add_argument(
+        "--usage-log", type=Path, default=DEFAULT_EVALUATION_USAGE_LOG,
+        help="Append per-request token usage as JSONL (default: %(default)s).",
     )
     parser.add_argument("--image-dir", type=Path, default=Path("qalist_llm_images"))
     parser.add_argument(
@@ -91,6 +100,13 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("重试次数不能为负数")
     if args.max_cases is not None and args.max_cases < 1:
         raise SystemExit("--max-cases 必须大于 0")
+    usage_path = args.usage_log
+    protected_paths = [args.input, args.output, args.checkpoint]
+    if args.source_xlsx is not None:
+        protected_paths.append(args.source_xlsx)
+    if usage_path.resolve() in {path.resolve() for path in protected_paths}:
+        raise SystemExit("--usage-log 不能与输入、输出或断点文件共用路径")
+    usage_recorder = UsageRecorder(usage_path)
 
     common = dict(
         timeout=args.timeout,
@@ -98,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         response_format=args.response_format,
         max_tokens=args.max_tokens,
         temperature=args.temperature,
+        usage_recorder=usage_recorder,
     )
     text_client = OpenAICompatibleClient(
         ClientConfig(
@@ -115,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             base_url=vision_base_url,
             api_key=vision_api_key,
             model=vision_model,
+            usage_client_role="vision",
             **common,
         )
     )
@@ -135,8 +153,12 @@ def main(argv: list[str] | None = None) -> int:
         temperature=args.temperature,
         max_tokens=args.max_tokens,
         response_format=args.response_format,
+        usage_log_path=usage_path,
     )
-    result = QalistEvaluator(config, text_client, vision_client).run()
+    try:
+        result = QalistEvaluator(config, text_client, vision_client).run()
+    finally:
+        logging.info("模型用量日志 %s；本次运行汇总 %s", usage_path, usage_recorder.summary())
     summary = result["summary"]
     logging.info(
         (
@@ -148,4 +170,4 @@ def main(argv: list[str] | None = None) -> int:
         ),
         summary,
     )
-    return 1 if summary["failed_cases"] else 0
+    return 1 if summary["failed_cases"] or usage_recorder.write_failures else 0
