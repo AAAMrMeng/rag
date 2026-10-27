@@ -25,6 +25,7 @@ class CLISettingsTests(unittest.TestCase):
                     "--model", "cleaner",
                     "--temperature", "0.3",
                     "--max-tokens", "6000",
+                    "--previous-max-tokens", "5000",
                     "--response-format", "json_object",
                     "--output", "different.cleaned.json",
                 ])
@@ -34,6 +35,7 @@ class CLISettingsTests(unittest.TestCase):
                 (config.temperature, config.max_tokens, config.response_format),
                 (0.3, 6000, "json_object"),
             )
+            self.assertEqual(config.previous_max_tokens, 5000)
             text_client, vision_client = exporter.call_args.args[1:]
             self.assertIs(text_client.config.usage_recorder, vision_client.config.usage_recorder)
             self.assertEqual(text_client.config.usage_recorder.path, DEFAULT_CLEANING_USAGE_LOG)
@@ -50,6 +52,7 @@ class CLISettingsTests(unittest.TestCase):
                     "--model", "judge",
                     "--temperature", "0.4",
                     "--max-tokens", "5000",
+                    "--previous-max-tokens", "4000",
                     "--response-format", "json_schema",
                     "--output", "different.evaluation.json",
                 ])
@@ -59,6 +62,7 @@ class CLISettingsTests(unittest.TestCase):
                 (config.temperature, config.max_tokens, config.response_format),
                 (0.4, 5000, "json_schema"),
             )
+            self.assertEqual(config.previous_max_tokens, 4000)
             text_client, vision_client = evaluator.call_args.args[1:]
             self.assertIs(text_client.config.usage_recorder, vision_client.config.usage_recorder)
             self.assertEqual(config.usage_log_path, DEFAULT_EVALUATION_USAGE_LOG)

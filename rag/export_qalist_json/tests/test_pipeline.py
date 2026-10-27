@@ -135,7 +135,6 @@ class PipelineTests(unittest.TestCase):
             image_key = original._image_cache_key("image-digest")
             for changes in (
                 {"temperature": 0.3},
-                {"max_tokens": 4096},
                 {"response_format": "json_object"},
             ):
                 with self.subTest(changes=changes):
@@ -143,6 +142,58 @@ class PipelineTests(unittest.TestCase):
                     self.assertNotEqual(changed._processing_signature(), signature)
                     if "response_format" not in changes:
                         self.assertNotEqual(changed._image_cache_key("image-digest"), image_key)
+            changed = QalistExporter(replace(config, max_tokens=4096), FakeClient([]))
+            self.assertEqual(changed._processing_signature(), signature)
+            self.assertNotEqual(changed._image_cache_key("image-digest"), image_key)
+
+    def test_legacy_max_tokens_signature_migrates_and_resumes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = self._config(Path(directory))
+            case = RawCase(
+                "QA_r2_2", "QA", 2, 2,
+                {"问题描述": ["问题？"], "回复内容": ["回答。"]},
+            )
+            response = {"qa_pairs": [{
+                "question": [{"type": "text", "text": "问题？"}],
+                "answer": [{"type": "text", "text": "回答。"}],
+            }]}
+            original = QalistExporter(config, FakeClient([response]))
+            original.process_cases([case])
+            state = json.loads(config.checkpoint_path.read_text(encoding="utf-8"))
+            legacy = original._processing_signature(legacy_limits=(8192, 8192))
+            state["processing_signature"] = legacy
+            state["cases"][case.case_uid]["processing_signature"] = legacy
+            config.checkpoint_path.write_text(json.dumps(state), encoding="utf-8")
+
+            resumed_client = FakeClient([])
+            changed = QalistExporter(replace(config, max_tokens=16384), resumed_client)
+            result = changed.process_cases([case])
+            self.assertEqual(resumed_client.clean_calls, 0)
+            self.assertEqual(len(result["cases"]), 1)
+            migrated = json.loads(config.checkpoint_path.read_text(encoding="utf-8"))
+            self.assertEqual(migrated["processing_signature"], changed._processing_signature())
+            self.assertEqual(
+                migrated["cases"][case.case_uid]["processing_signature"],
+                changed._processing_signature(),
+            )
+
+    def test_custom_legacy_limit_requires_previous_max_tokens(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = self._config(Path(directory))
+            original = QalistExporter(config, FakeClient([]))
+            signature = original._processing_signature()
+            legacy = original._processing_signature(legacy_limits=(12345, 12345))
+            state = original._load_state()
+            state["processing_signature"] = legacy
+            state["cases"] = {"case": {"processing_signature": legacy}}
+            unchanged = QalistExporter(config, FakeClient([]))
+            unchanged._migrate_legacy_signature(state, signature, "")
+            self.assertEqual(state["cases"]["case"]["processing_signature"], legacy)
+            migrated = QalistExporter(
+                replace(config, previous_max_tokens=12345), FakeClient([])
+            )
+            migrated._migrate_legacy_signature(state, signature, "")
+            self.assertEqual(state["cases"]["case"]["processing_signature"], signature)
 
     def test_cleaning_and_audit_versions_invalidate_results_not_image_cache(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -214,6 +265,14 @@ class PipelineTests(unittest.TestCase):
             text_changed = QalistExporter(config, changed_text, vision_client)
             self.assertNotEqual(original._processing_signature(), text_changed._processing_signature())
             self.assertEqual(original._image_cache_key("digest"), text_changed._image_cache_key("digest"))
+
+            max_changed = QalistExporter(
+                config,
+                OpenAICompatibleClient(replace(text_client.config, max_tokens=12345)),
+                OpenAICompatibleClient(replace(vision_client.config, max_tokens=12345)),
+            )
+            self.assertEqual(original._processing_signature(), max_changed._processing_signature())
+            self.assertNotEqual(original._image_cache_key("digest"), max_changed._image_cache_key("digest"))
 
     def test_empty_pairs_discards_case(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

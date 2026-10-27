@@ -52,6 +52,7 @@ EVALUATION_SCHEMA_VERSION = "2.2"
 EVALUATION_SCORE_VERSION = "1.1"
 EVALUATION_CHECKPOINT_VERSION = 1
 EVALUATION_PROCESSING_SIGNATURE_VERSION = 3
+LEGACY_DEFAULT_MAX_TOKENS = 4096
 SEVERITY_SCORE_CAPS = {"critical": 40, "major": 70}
 
 
@@ -82,6 +83,7 @@ class EvaluationConfig:
     vision_service: str = ""
     temperature: float = 0.0
     max_tokens: int = 4096
+    previous_max_tokens: int | None = None
     response_format: str = "auto"
     usage_log_path: Path | None = None
 
@@ -112,6 +114,8 @@ class QalistEvaluator:
                 config.max_tokens, config.response_format,
             ),
         )
+        if config.previous_max_tokens is not None and config.previous_max_tokens < 1:
+            raise ValueError("previous_max_tokens 必须大于 0")
 
     def run(self) -> dict[str, Any]:
         payload = read_json(self.config.input_path, None)
@@ -154,6 +158,7 @@ class QalistEvaluator:
         }
         state = self._load_state()
         signature = self._processing_signature(source_path)
+        self._migrate_legacy_signature(state, signature, source_path)
         state.update(
             {
                 "evaluation_schema_version": EVALUATION_SCHEMA_VERSION,
@@ -740,7 +745,9 @@ class QalistEvaluator:
         atomic_write_json(self.config.output_path, payload)
         return payload
 
-    def _processing_signature(self, source_path: Path) -> str:
+    def _processing_signature(
+        self, source_path: Path, legacy_limits: tuple[int, int] | None = None
+    ) -> str:
         text_settings = self._text_settings
         vision_settings = self._vision_settings
         signature_data = {
@@ -755,18 +762,46 @@ class QalistEvaluator:
             "text_service": text_settings.service,
             "vision_service": vision_settings.service,
             "temperature": text_settings.temperature,
-            "max_tokens": text_settings.max_tokens,
             "response_format": text_settings.response_format,
             "vision_temperature": vision_settings.temperature,
-            "vision_max_tokens": vision_settings.max_tokens,
             "source_file": str(source_path.resolve()),
             "image_dir": str(self.config.image_dir.resolve()),
         }
+        if legacy_limits is not None:
+            signature_data["max_tokens"] = legacy_limits[0]
+            signature_data["vision_max_tokens"] = legacy_limits[1]
         material = json.dumps(
             signature_data,
             sort_keys=True,
         ).encode("utf-8")
         return hashlib.sha256(material).hexdigest()
+
+    def _migrate_legacy_signature(
+        self, state: dict[str, Any], signature: str, source_path: Path
+    ) -> None:
+        previous = state.get("processing_signature")
+        if (
+            not isinstance(previous, str)
+            or not previous
+            or previous == signature
+            or state.get("processing_signature_version") != EVALUATION_PROCESSING_SIGNATURE_VERSION
+        ):
+            return
+        candidates = {
+            (self._text_settings.max_tokens, self._vision_settings.max_tokens),
+            (LEGACY_DEFAULT_MAX_TOKENS, LEGACY_DEFAULT_MAX_TOKENS),
+        }
+        if self.config.previous_max_tokens is not None:
+            candidates.add((self.config.previous_max_tokens, self.config.previous_max_tokens))
+        if not any(
+            previous == self._processing_signature(source_path, legacy_limits=limits)
+            for limits in candidates
+        ):
+            return
+        for entry in state["cases"].values():
+            if isinstance(entry, dict) and entry.get("processing_signature") == previous:
+                entry["processing_signature"] = signature
+        LOGGER.info("已将旧版 max_tokens 评估签名迁移至当前断点签名")
 
     def _image_cache_key(self, image_sha256: str) -> str:
         material = "\0".join(

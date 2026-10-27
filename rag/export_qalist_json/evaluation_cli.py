@@ -67,6 +67,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api-retries", type=int, default=3)
     parser.add_argument("--semantic-retries", type=int, default=2)
     parser.add_argument("--max-tokens", type=int, default=4096)
+    parser.add_argument(
+        "--previous-max-tokens", type=int,
+        help="旧断点使用自定义 max_tokens 时，提供原值以安全迁移续传签名。",
+    )
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument(
         "--response-format",
@@ -100,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("重试次数不能为负数")
     if args.max_cases is not None and args.max_cases < 1:
         raise SystemExit("--max-cases 必须大于 0")
+    if args.previous_max_tokens is not None and args.previous_max_tokens < 1:
+        raise SystemExit("--previous-max-tokens 必须大于 0")
     usage_path = args.usage_log
     protected_paths = [args.input, args.output, args.checkpoint]
     if args.source_xlsx is not None:
@@ -152,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         vision_service=vision_client.endpoint,
         temperature=args.temperature,
         max_tokens=args.max_tokens,
+        previous_max_tokens=args.previous_max_tokens,
         response_format=args.response_format,
         usage_log_path=usage_path,
     )

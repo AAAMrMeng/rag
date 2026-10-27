@@ -293,7 +293,6 @@ class EvaluationPipelineTests(unittest.TestCase):
             image_key = original._image_cache_key("image-digest")
             for changes in (
                 {"temperature": 0.4},
-                {"max_tokens": 8192},
                 {"response_format": "json_object"},
             ):
                 with self.subTest(changes=changes):
@@ -305,6 +304,36 @@ class EvaluationPipelineTests(unittest.TestCase):
                     )
                     if "response_format" not in changes:
                         self.assertNotEqual(changed._image_cache_key("image-digest"), image_key)
+            changed = QalistEvaluator(replace(config, max_tokens=8192), FakeEvaluationClient([]))
+            self.assertEqual(changed._processing_signature(config.source_path), signature)
+            self.assertNotEqual(changed._image_cache_key("image-digest"), image_key)
+
+    def test_legacy_max_tokens_signature_migrates_and_resumes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = self._config(Path(directory))
+            cleaned = [self._cleaned_case("QA_r2_2", "问题？", "回答。")]
+            raw = [RawCase(
+                "QA_r2_2", "QA", 2, 2,
+                {"问题描述": ["问题？"], "回复内容": ["回答。"]},
+            )]
+            original = QalistEvaluator(config, FakeEvaluationClient([usable_response()]))
+            original.process_cases(cleaned, raw, config.source_path)
+            state = json.loads(config.checkpoint_path.read_text(encoding="utf-8"))
+            legacy = original._processing_signature(config.source_path, legacy_limits=(4096, 4096))
+            state["processing_signature"] = legacy
+            state["cases"]["QA_r2_2"]["processing_signature"] = legacy
+            config.checkpoint_path.write_text(json.dumps(state), encoding="utf-8")
+
+            resumed_client = FakeEvaluationClient([])
+            changed = QalistEvaluator(replace(config, max_tokens=8192), resumed_client)
+            result = changed.process_cases(cleaned, raw, config.source_path)
+            self.assertEqual(resumed_client.evaluation_calls, 0)
+            self.assertEqual(result["summary"]["usable_cases"], 1)
+            migrated = json.loads(config.checkpoint_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                migrated["cases"]["QA_r2_2"]["processing_signature"],
+                changed._processing_signature(config.source_path),
+            )
 
     def test_cleaning_prompt_version_does_not_invalidate_evaluation_or_image_cache(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -370,6 +399,17 @@ class EvaluationPipelineTests(unittest.TestCase):
                 changed._processing_signature(config.source_path),
             )
             self.assertNotEqual(actual._image_cache_key("digest"), changed._image_cache_key("digest"))
+
+            max_changed = QalistEvaluator(
+                config,
+                OpenAICompatibleClient(replace(text_client.config, max_tokens=12345)),
+                OpenAICompatibleClient(replace(vision_client.config, max_tokens=12345)),
+            )
+            self.assertEqual(
+                actual._processing_signature(config.source_path),
+                max_changed._processing_signature(config.source_path),
+            )
+            self.assertNotEqual(actual._image_cache_key("digest"), max_changed._image_cache_key("digest"))
 
     def test_actual_client_change_re_evaluates_with_unchanged_evaluation_config(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -465,12 +505,12 @@ class EvaluationPipelineTests(unittest.TestCase):
             self.assertIn("cleaned_reference_candidates", instruction)
 
             changed = replace(config, max_tokens=8192)
-            changed_client = FakeEvaluationClient([usable_response(with_image=True)])
+            changed_client = FakeEvaluationClient([])
             QalistEvaluator(changed, changed_client).process_cases(
                 [cleaned_case], [raw_case], changed.source_path
             )
-            self.assertEqual(changed_client.image_calls, 1)
-            self.assertEqual(changed_client.evaluation_calls, 2)
+            self.assertEqual(changed_client.image_calls, 0)
+            self.assertEqual(changed_client.evaluation_calls, 0)
 
     def test_independent_assessments_disagree_without_coercive_repair(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

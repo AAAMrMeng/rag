@@ -43,6 +43,7 @@ LOGGER = logging.getLogger(__name__)
 SCHEMA_VERSION = "1.0"
 CHECKPOINT_VERSION = 1
 PROCESSING_SIGNATURE_VERSION = 2
+LEGACY_DEFAULT_MAX_TOKENS = 8192
 
 
 class ModelClient(Protocol):
@@ -70,6 +71,7 @@ class ExportConfig:
     vision_service: str = ""
     temperature: float = 0.1
     max_tokens: int = 8192
+    previous_max_tokens: int | None = None
     response_format: str = "auto"
     coverage_audit: bool = True
     audit_retries: int = 1
@@ -113,6 +115,8 @@ class QalistExporter:
             raise ValueError("重试或修复轮数不能为负数")
         if config.max_cases is not None and config.max_cases < 1:
             raise ValueError("max_cases 必须大于 0")
+        if config.previous_max_tokens is not None and config.previous_max_tokens < 1:
+            raise ValueError("previous_max_tokens 必须大于 0")
         destinations = [config.output_path, config.checkpoint_path]
         if config.audit_report_path is not None:
             destinations.append(config.audit_report_path)
@@ -165,12 +169,13 @@ class QalistExporter:
         self, cases: list[RawCase], baseline: BaselineSelection | None = None
     ) -> dict[str, Any]:
         state = self._load_state()
+        baseline_signature = baseline.signature if baseline is not None else ""
+        signature = self._processing_signature(baseline_signature)
+        self._migrate_legacy_signature(state, signature, baseline_signature)
         state["input_file"] = str(self.config.input_path.resolve())
         state["input_fingerprint"] = self._file_fingerprint()
         state["processing_signature_version"] = PROCESSING_SIGNATURE_VERSION
-        state["processing_signature"] = self._processing_signature(
-            baseline.signature if baseline is not None else ""
-        )
+        state["processing_signature"] = signature
         state["planned_case_uids"] = [case.case_uid for case in cases]
         active_hashes = {case.case_uid: raw_case_fingerprint(case) for case in cases}
         atomic_write_json(self.config.checkpoint_path, state)
@@ -566,7 +571,9 @@ class QalistExporter:
                 digest.update(block)
         return digest.hexdigest()
 
-    def _processing_signature(self, baseline_signature: str = "") -> str:
+    def _processing_signature(
+        self, baseline_signature: str = "", legacy_limits: tuple[int, int] | None = None
+    ) -> str:
         text_settings = self._text_settings
         vision_settings = self._vision_settings
         signature_data = {
@@ -581,10 +588,8 @@ class QalistExporter:
             "text_service": text_settings.service,
             "vision_service": vision_settings.service,
             "temperature": text_settings.temperature,
-            "max_tokens": text_settings.max_tokens,
             "response_format": text_settings.response_format,
             "vision_temperature": vision_settings.temperature,
-            "vision_max_tokens": vision_settings.max_tokens,
             "output_parent": str(self.config.output_path.resolve().parent),
             "image_dir": str(self.config.image_dir.resolve()),
             "coverage_audit": self.config.coverage_audit,
@@ -593,11 +598,41 @@ class QalistExporter:
             "max_repair_rounds": self.config.max_repair_rounds,
             "baseline_signature": baseline_signature,
         }
+        if legacy_limits is not None:
+            signature_data["max_tokens"] = legacy_limits[0]
+            signature_data["vision_max_tokens"] = legacy_limits[1]
         material = json.dumps(
             signature_data,
             sort_keys=True,
         ).encode("utf-8")
         return hashlib.sha256(material).hexdigest()
+
+    def _migrate_legacy_signature(
+        self, state: dict[str, Any], signature: str, baseline_signature: str
+    ) -> None:
+        previous = state.get("processing_signature")
+        if (
+            not isinstance(previous, str)
+            or not previous
+            or previous == signature
+            or state.get("processing_signature_version") != PROCESSING_SIGNATURE_VERSION
+        ):
+            return
+        candidates = {
+            (self._text_settings.max_tokens, self._vision_settings.max_tokens),
+            (LEGACY_DEFAULT_MAX_TOKENS, LEGACY_DEFAULT_MAX_TOKENS),
+        }
+        if self.config.previous_max_tokens is not None:
+            candidates.add((self.config.previous_max_tokens, self.config.previous_max_tokens))
+        if not any(
+            previous == self._processing_signature(baseline_signature, legacy_limits=limits)
+            for limits in candidates
+        ):
+            return
+        for entry in state["cases"].values():
+            if isinstance(entry, dict) and entry.get("processing_signature") == previous:
+                entry["processing_signature"] = signature
+        LOGGER.info("已将旧版 max_tokens 处理签名迁移至当前断点签名")
 
     def _image_cache_key(self, image_sha256: str) -> str:
         material = "\0".join(

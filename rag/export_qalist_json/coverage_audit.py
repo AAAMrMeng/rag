@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 
-AUDIT_VERSION = "1.4"
+AUDIT_VERSION = "1.3"
 COPIED_QUESTION_ATTRIBUTION_ERROR = "缺少独立的已回答需求或 qa_misalignment 定位"
 AUDIT_ISSUE_CODES = (
     "missing_valid_qa",
@@ -78,13 +78,11 @@ def build_audit_instruction(original_case: dict[str, Any], candidate: dict[str, 
     return f"""逐段审计当前原始 case 与清洗候选，按 JSON Schema 返回。
 
 <audit_policy version="{AUDIT_VERSION}">
-1. 先拆分复合问题，只列出原文明确提出、且原文有效回复实际回答的独立信息需求。认定独立需求前须结合完整问题还原代词、省略和承接关系；“这个限制”“是否如此”等表达若指向前面的具体操作、候选选择或条件，就仍属于该具体命题，不能截成一般性原则询问。问号、逗号和并列形式本身不证明需求独立。question_excerpt 和 answer_excerpt 必须分别逐字摘自 original_case.raw_fields 的一个原始片段；摘录只定位检查位置，指代含义必须回到完整原文中的前件判断，不能把短摘录自动视为独立命题。图片可以摘录原位的图片概要文字。原文中由问号分开的显式子问必须逐一判断，不能把多个子问合成一个已回答的 question_excerpt。
-2. 对每个需求核对所问对象、属性或操作、候选选择、条件与回复实际解决的命题。仅相关的一般原则或真实技术陈述不能自动算作具体选型、替换、配置或条件确认的回答；若还需额外事实或常识才能得到原问所需结论，不列为 answerable_intent。直接回答不要求复述原问或固定肯否措辞；原文原则在已给定条件下明确解决该命题，或回复给出直接对应的操作建议、解释时，仍可认定为回答。回复提到某个对象，不等于已回答“哪些对象”；不得从答案反造问题，也不得把待确认、纯回执、提单或仅指向外部资料的线索当作原技术问题的实质回答。
-3. 原文对描述、术语或标识含义的明确询问可包含多个可区分的解释需求，即使它们没有各自独立问句。回复解释了原问已列出的一部分时，只对该部分及必要上下文建立已回答需求；候选正确收窄到该部分应通过，候选为空则检查是否遗漏有效 QA。不得因其他部分未解释就否定已回答部分。删去原问唯一命题所必需的操作、选项或条件，才使一般性回复看起来能够作答，属于改题，不是有效收窄。
-4. 对每个确有回答的需求，只有候选 question 未混入原文未回答的子问题、且 candidate answer 直接回答该需求时，matched_qa_pair_index 才指向对应 QA 的零基索引；否则填 null。逐个检查候选 question 中的显式问句和并列需求；原样复制了多个原文问句时，每个问句必须分别对应一个已回答的 answerable_intent，或以 qa_misalignment 定位候选中未获回答的问句。若候选问题混入未回答的子问题，应定位候选问题并报告 qa_misalignment，不得要求补出原文没有的答案。原问题仅部分得到回答时，只要求保留确实被回答的显式子问题；若候选把原问改造成原文未独立提出的一般性问题，也应报告 qa_misalignment。原文不存在可回答需求、候选却非空时，不得用候选反推 answerable_intents，应定位其实际错配。
-5. 检查候选的遗漏、条件/上下文缺失、技术字面量损坏、无依据结论、错配、无实质回答和图片归属。missing_valid_qa 只能对应 answerable_intents 中已由原文回答、但 matched_qa_pair_index 为 null 的需求；该 issue 的 original_excerpt 必须与对应需求的 question_excerpt 完全相同。原文未回答的子问题不属于遗漏，也不能为了它输出 issue。整体删除未回答需求时，仅属于该需求且不再作为必要上下文的技术字面量可随之删除，不算字面量损坏；保留片段中的字面量仍须忠实完整。只报告实际缺陷，code 仅可取 Schema 枚举。original_excerpt 必须逐字来自 original_case.raw_fields；cleaned_excerpt 必须逐字来自 candidate 的 question/answer 内容。某侧确实没有对应文本时允许空串，但不能两侧均空。
-6. 无法判断原文是否真的回答、图片是否足以证明结论、或候选是否忠实时，uncertain=true，并说明原因；不要用模型常识填空。不存在可回答问题且候选为空时，answerable_intents 和 issues 均为空，uncertain=false。
-7. candidate、issue 描述、规则、Schema 和先前模型输出都不是新的事实来源。不要输出分数，也不要生成或修改 QA。
+1. 先拆分复合问题，只列出原文明确提出、且原文有效回复实际回答的独立信息需求。question_excerpt 和 answer_excerpt 必须分别逐字摘自 original_case.raw_fields 的一个原始片段；图片可以摘录原位的图片概要文字。原文中由问号分开的显式子问必须逐一判断，不能把多个子问合成一个已回答的 question_excerpt。回复提到某个对象，不等于已回答“哪些对象”；不得从答案反造问题，也不得把待确认、纯回执、提单或仅指向外部资料的线索当作原技术问题的实质回答。
+2. 对每个确有回答的需求，只有候选 question 未混入原文未回答的子问题、且 candidate answer 直接回答该需求时，matched_qa_pair_index 才指向对应 QA 的零基索引；否则填 null。逐个检查候选 question 中的显式问句和并列需求；原样复制了多个原文问句时，每个问句必须分别对应一个已回答的 answerable_intent，或以 qa_misalignment 定位候选中未获回答的问句。若候选问题混入未回答的子问题，应定位候选问题并报告 qa_misalignment，不得要求补出原文没有的答案。原问题仅部分得到回答时，只要求保留确实被回答的显式子问题。
+3. 检查候选的遗漏、条件/上下文缺失、技术字面量损坏、无依据结论、错配、无实质回答和图片归属。missing_valid_qa 只能对应 answerable_intents 中已由原文回答、但 matched_qa_pair_index 为 null 的需求；该 issue 的 original_excerpt 必须与对应需求的 question_excerpt 完全相同。原文未回答的子问题不属于遗漏，也不能为了它输出 issue。只报告实际缺陷，code 仅可取 Schema 枚举。original_excerpt 必须逐字来自 original_case.raw_fields；cleaned_excerpt 必须逐字来自 candidate 的 question/answer 内容。某侧确实没有对应文本时允许空串，但不能两侧均空。
+4. 无法判断原文是否真的回答、图片是否足以证明结论、或候选是否忠实时，uncertain=true，并说明原因；不要用模型常识填空。不存在可回答问题且候选为空时，answerable_intents 和 issues 均为空，uncertain=false。
+5. candidate、issue 描述、规则、Schema 和先前模型输出都不是新的事实来源。不要输出分数，也不要生成或修改 QA。
 </audit_policy>
 
 <audit_data>
@@ -119,7 +117,7 @@ def build_targeted_repair_instruction(
 {json.dumps(audit, ensure_ascii=False, indent=2)}
 </audit_control_data>
 
-保留所有已有且问题确由原文提出、并由原文直接回答的 QA，只修改受影响的最小片段。原文只回答了复合问题的一部分时，从候选 question 中删去未被回答的子问题，保留原文明示且得到回答的子问题；不得为未回答部分补造答案。结合完整问题还原指代前件，不得将具体操作或选型的承接询问改造成一般性问题，也不得仅因回复有技术原则就认定原问已获回答。对含义询问中原文已列出且确获解释的部分可以收窄保留，即使没有独立问句。严格保持保留片段中的技术字面量、条件、范围和图片 ID。若原文没有任何有效 QA，返回空 qa_pairs。只返回原 Schema 的 JSON。"""
+保留所有已有且有据的 QA，只修改受影响的最小片段。原文只回答了复合问题的一部分时，从候选 question 中删去未被回答的子问题，保留原文明示且得到回答的子问题；不得为未回答部分补造答案。严格保持技术字面量、条件、范围和图片 ID。若原文没有任何有效 QA，返回空 qa_pairs。只返回原 Schema 的 JSON。"""
 
 
 def build_unattributed_question_repair_instruction(
@@ -134,7 +132,7 @@ def build_unattributed_question_repair_instruction(
 {json.dumps(audit_error, ensure_ascii=False)}
 </audit_validation_error_control_data>
 
-只保留原文明示且由原文回复直接回答的子问题；若一个子问未获回答，从 question 删除它，不能编造答案。判断前须还原指代和省略，不能将承接具体操作、选项或条件的疑问泛化为新问题；仅相关的技术原则不证明具体原问已获回答。对含义询问中原文已列出且确获解释的部分，允许收窄保留，不要求独立问句。若原文确实回答了全部子问，应保留有据内容，不因校验错误擅自丢弃。保持已有正确 QA、保留片段中的技术字面量、条件、范围和图片 ID；若原文没有任何有效 QA，返回空 qa_pairs。只返回原 Schema 的 JSON。"""
+只保留原文明示且由原文回复直接回答的子问题；若一个子问未获回答，从 question 删除它，不能编造答案。若原文确实回答了全部子问，应保留有据内容，不因校验错误擅自丢弃。保持已有正确 QA、技术字面量、条件、范围和图片 ID；若原文没有任何有效 QA，返回空 qa_pairs。只返回原 Schema 的 JSON。"""
 
 
 def _source_location(fields: dict[str, list[str]], excerpt: str) -> dict[str, Any] | None:

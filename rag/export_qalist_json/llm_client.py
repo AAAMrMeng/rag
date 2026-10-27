@@ -104,6 +104,7 @@ class UsageRecorder:
         status: str,
         usage: Any = None,
         response_id: Any = None,
+        finish_reason: Any = None,
         http_status: int | None = None,
         error_type: str | None = None,
     ) -> None:
@@ -134,6 +135,7 @@ class UsageRecorder:
             "http_status": http_status,
             "error_type": error_type,
             "response_id": response_id if isinstance(response_id, str) else None,
+            "finish_reason": finish_reason if isinstance(finish_reason, str) else None,
             "input_tokens": _token_count(raw_usage.get("prompt_tokens")) if raw_usage else None,
             "output_tokens": output_tokens,
             "total_tokens": _token_count(raw_usage.get("total_tokens")) if raw_usage else None,
@@ -348,6 +350,7 @@ class OpenAICompatibleClient:
             status = "request_error"
             usage: Any = None
             response_id: Any = None
+            finish_reason: Any = None
             http_status: int | None = None
             error_type: str | None = None
             retry_error: LLMError | None = None
@@ -360,6 +363,9 @@ class OpenAICompatibleClient:
                     status = "success"
                     usage = data.get("usage")
                     response_id = data.get("id")
+                    choices = data.get("choices")
+                    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                        finish_reason = choices[0].get("finish_reason")
                     return data
             except error.HTTPError as exc:
                 status = "http_error"
@@ -380,7 +386,7 @@ class OpenAICompatibleClient:
             finally:
                 self._record_usage(
                     call_id, attempt, response_format, status,
-                    usage=usage, response_id=response_id,
+                    usage=usage, response_id=response_id, finish_reason=finish_reason,
                     http_status=http_status, error_type=error_type,
                 )
             if recorder is not None and recorder.write_failures and retry_error is not None:

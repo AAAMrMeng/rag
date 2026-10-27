@@ -27,7 +27,7 @@ class PromptContractTests(unittest.TestCase):
         )
 
     def test_prompt_version_changes_processing_signature(self) -> None:
-        self.assertEqual(PROMPT_VERSION, "1.4")
+        self.assertEqual(PROMPT_VERSION, "1.3")
         self.assertEqual(IMAGE_PROMPT_VERSION, "1.2")
 
     def test_partial_compound_questions_are_narrowed_without_inventing_questions(self) -> None:

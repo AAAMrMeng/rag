@@ -54,7 +54,9 @@ class ClientAndSchemaTests(unittest.TestCase):
                 usage_recorder=recorder, retries=0,
             ))
             response = {
-                "id": "chatcmpl-test", "choices": [{"message": {"content": "{}"}}],
+                "id": "chatcmpl-test", "choices": [{
+                    "message": {"content": "{}"}, "finish_reason": "stop",
+                }],
                 "usage": {
                     "prompt_tokens": 120, "completion_tokens": 90, "total_tokens": 210,
                     "completion_tokens_details": {"reasoning_tokens": 30, "text_tokens": 60},
@@ -76,7 +78,33 @@ class ClientAndSchemaTests(unittest.TestCase):
             self.assertEqual(record["output_text_tokens"], 60)
             self.assertEqual(record["output_non_reasoning_tokens"], 60)
             self.assertEqual(record["raw_usage"], response["usage"])
+            self.assertEqual(record["finish_reason"], "stop")
             self.assertEqual(recorder.summary()["stages"]["dimension_score"]["requests"], 1)
+
+    def test_vision_request_records_finish_reason(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            image_path = Path(directory) / "image.png"
+            image_path.write_bytes(b"image")
+            recorder = UsageRecorder(Path(directory) / "vision.jsonl")
+            client = OpenAICompatibleClient(ClientConfig(
+                base_url="https://example.test", api_key="", model="vision-model",
+                usage_recorder=recorder, usage_client_role="vision", retries=0,
+            ))
+            response = {"choices": [{
+                "message": {"content": "图片概要"}, "finish_reason": "length",
+            }]}
+            with patch("export_qalist_json.llm_client.request.urlopen", return_value=io.BytesIO(
+                json.dumps(response).encode("utf-8")
+            )):
+                with usage_context(case_uid="case-2", stage="image_summary"):
+                    self.assertEqual(
+                        client.describe_image(image_path, "image/png", "系统", "描述"), "图片概要"
+                    )
+            record = json.loads(recorder.path.read_text().splitlines()[0])
+            self.assertEqual(record["client_role"], "vision")
+            self.assertEqual(record["case_uid"], "case-2")
+            self.assertEqual(record["stage"], "image_summary")
+            self.assertEqual(record["finish_reason"], "length")
 
     def test_usage_records_response_format_fallback_and_missing_breakdown(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -105,6 +133,8 @@ class ClientAndSchemaTests(unittest.TestCase):
                 "json_schema", "json_object",
             ])
             self.assertIsNone(records[0]["input_tokens"])
+            self.assertIsNone(records[0]["finish_reason"])
+            self.assertIsNone(records[1]["finish_reason"])
             self.assertIsNone(records[1]["output_text_tokens"])
             self.assertEqual(records[1]["output_non_reasoning_tokens"], 5)
             self.assertNotEqual(records[0]["call_id"], records[1]["call_id"])

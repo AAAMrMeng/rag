@@ -41,8 +41,6 @@
 
 同一语义问题在一个 case 中只输出一次，分散在时间线中的有效回答会合并到同一组；模型不能根据回答反向创造问题，也不能把其他问题的限制或资源串入当前组。复合问题只得到部分回答时，候选 question 必须收窄到原文明示且确有回答的子问题，不能保留整句造成误导。回答应直接作答而不复述完整问题，简短的明确肯定或否定可以补入原问题主语形成自然短句，但不能扩展原因或范围。
 
-清洗和覆盖审计均结合完整原文还原指代、省略与承接关系。“这个限制”等疑问若承接具体操作、选项或条件，就不能拆成一般性原则询问。回复仅包含相关的一般原则、仍不能解决原问具体命题时，不形成有效 QA；遍历后没有其他有效 QA 则返回空结果。原文明确询问描述或术语含义、回复解释其中已列出的一部分时，可以收窄保留该部分及必要上下文，无需原文另有独立问句。整体删除未回答需求时可删除仅属于该需求的技术字面量，保留片段中的字面量仍须忠实完整。
-
 运行时提示词不包含具体业务答案示例，避免模型把示例中的型号、命令或推荐操作复制到结果。唯一事实来源是成对 `CASE_DATA` 标签内的当前原始 case 与原位图片概要；清洗规则、Schema、图片登记、校验错误和先前输出都只是控制信息。输出中的技术实体、数值、命令、路径、操作和结论必须能从当前 case 逐项追溯。
 
 编辑日期会被删除，但日志时间戳、版本标识、文件名/路径中的日期以及影响技术结论的时间范围应保留。流程状态会被删除，但设备模式、协议状态、错误状态等技术语义不受影响。
@@ -55,7 +53,7 @@
 
 默认写入 `qalist.llm.audit.json`：逐 case 记录状态、理由、原文摘录定位、审计轮次及待复核候选。`--retry-review` 可以只重试同一签名下的待复核 case；`--max-repair-rounds` 和 `--audit-retries` 可调整预算。`--no-coverage-audit` 仅供对照实验，关闭后空结果恢复直接丢弃。完整审计会增加模型调用量，建议先以 `--max-cases 5` 验证成本和判定质量。
 
-当前清洗提示词版本为 `1.4`，审计版本为 `1.4`；两者进入清洗处理签名，旧清洗断点的目标 case 将重新处理。图片概要提示词仍为 `1.2`，相同视觉配置下，原断点内已有概要缓存仍可复用；新建断点不自动读取其他断点的缓存。验证时宜用新的输出、断点和审计报告文件名保存本轮结果。基线清洗和评估文件不需改动；同一评估配置下，评估处理签名不因本次更新而变化，但清洗内容改变的 case 仍需重新评估。增量模式中未被指定重跑的可用基线 case 继续原样保留，不代表经过本版清洗重判。
+当前清洗提示词版本为 `1.3`，审计版本为 `1.3`；先前 `1.4` 的针对性可回答性调整已撤回。两项版本进入清洗处理签名，版本变化后应检查断点是否复用并以新路径保留对照结果。图片概要提示词仍为 `1.2`，相同视觉配置下已有概要缓存可复用；清洗内容改变的 case 仍需重新评估。
 
 仅凭“参见其他行/文档”的文字不会自动合并其他 case。跨 case 证据须先由人工核对引用对象、平台版本和问题范围；不匹配或只给资料线索的记录不能被改写为确定结论。
 
@@ -139,7 +137,7 @@ python3 -m export_qalist_json.report \
   --evaluation-checkpoint qalist.repaired.eval.resume.json
 ```
 
-报告同时给出原始 case 可用率和已评估 case 可用率；`usable_case_qa_pairs` 只表示这些合格 case 内的 QA 对数，不是逐对人工验收率。报告逐条校验清洗和评估结果是否属于当前处理签名与 case 内容哈希；过期且未导出的断点记录计为 `pending`，过期结果若仍出现在正式 JSON 中则拒绝统计。若当前断点已记录 `completed`、正式清洗 JSON 却尚未导出对应 case（例如恰在两次写入之间中断），报告也会拒绝统计；恢复清洗任务后可重新生成结果。若需与旧结果做同分母 A/B 比较，再提供 `--baseline-cleaned`、`--baseline-cleaning-checkpoint`、`--baseline-evaluation`、`--baseline-evaluation-checkpoint` 四个参数；程序要求两轮均使用包含模型请求参数的新版评估签名且签名一致，防止把不同模型/提示词/评分口径混比。旧断点仍可用于单独报告或增量基线，但不能用于严格 A/B 比较；报告会列出新增和失去可用性的 UID。人工抽检与评估器尺度校准仍是发布前必要步骤，不能只追逐单次模型分数。
+报告同时给出原始 case 可用率和已评估 case 可用率；`usable_case_qa_pairs` 只表示这些合格 case 内的 QA 对数，不是逐对人工验收率。报告逐条校验清洗和评估结果是否属于当前处理签名与 case 内容哈希；过期且未导出的断点记录计为 `pending`，过期结果若仍出现在正式 JSON 中则拒绝统计。若当前断点已记录 `completed`、正式清洗 JSON 却尚未导出对应 case（例如恰在两次写入之间中断），报告也会拒绝统计；恢复清洗任务后可重新生成结果。若需与旧结果做同分母 A/B 比较，再提供 `--baseline-cleaned`、`--baseline-cleaning-checkpoint`、`--baseline-evaluation`、`--baseline-evaluation-checkpoint` 四个参数；程序要求两轮均使用新版评估签名且签名一致，防止把不同模型/提示词/评分口径混比。最大输出 token 上限不参与签名，因此不同上限的运行仍可能被视为同口径；比较前应核对请求用量日志。旧断点仍可用于单独报告或增量基线，但不能用于严格 A/B 比较；报告会列出新增和失去可用性的 UID。人工抽检与评估器尺度校准仍是发布前必要步骤，不能只追逐单次模型分数。
 
 ## 结果可用性评估
 
@@ -179,20 +177,20 @@ python3 -m export_qalist_json.evaluate \
 - `cases`：逐 case 的 `usable`、综合评分、两个独立分项评分、维度、问题和理由；
 - `failures`：调用或输出校验失败的 case，不会被静默计为不可用。
 
-评估也采用独立断点文件，每完成一个 case 都会原子保存；重新执行同一命令会跳过输入内容、原始证据、评估提示词、评分公式、模型、服务和模型请求参数均未变化的已完成 case。`--max-cases N` 可先评估小批量。评估提示词不包含具体业务正反例，评价说明不输出修复方案，避免将建议误当作原始事实。
+评估也采用独立断点文件，每完成一个 case 都会原子保存；重新执行同一命令会跳过输入内容、原始证据、评估提示词、评分公式、模型、服务和除 `max_tokens` 外的签名参数均未变化的已完成 case。`--max-cases N` 可先评估小批量。评估提示词不包含具体业务正反例，评价说明不输出修复方案，避免将建议误当作原始事实。
 
 ## 模型用量日志
 
 清洗命令默认把每次实际 HTTP 请求的用量追加到 `/data/zirui/Kbase/model_usage_logs/cleaning/requests.jsonl`，评估命令默认追加到 `/data/zirui/Kbase/model_usage_logs/evaluation/requests.jsonl`。这两个默认路径由仓库位置确定，不随各自的 `--output` 改变；仓库迁移时路径随仓库根目录迁移。可用 `--usage-log PATH` 覆盖默认路径。文本和视觉调用共用所属命令的日志文件；HTTP 重试、JSON 响应格式回退、校验后重判会各自留下记录。断点复用或图片概要缓存命中时没有模型请求，也不会增加日志。每次命令启动生成新的 `run_id`，因此追加到旧日志后仍可区分各轮运行；命令结束时在标准日志输出本轮按阶段汇总的请求数和可获得的 token 数。
 
-每行包含 `run_id`、`call_id`、`request_attempt`、`case_uid`、`stage`、文本/视觉角色、模型、响应格式、请求状态、`raw_usage`，以及规范化的 `input_tokens`、`output_tokens`、`total_tokens`、`reasoning_tokens`、`output_text_tokens`。`output_non_reasoning_tokens` 是 `output_tokens - reasoning_tokens`，仅表示非思考输出，不一定全是正文。只有服务端明确返回 `completion_tokens_details.text_tokens` 时，`output_text_tokens` 才是直接报告的正文用量；其他缺失字段记录为 `null`，汇总中的 `*_reported_requests` 表示有多少次请求真正提供了该项，不能把缺失值理解成零。`status=success` 仅表示 HTTP 响应可解析，不代表候选或评估通过语义校验。模块不主动记录 API key、提示词、图片或模型正文，但会原样记录服务端的 `usage` 对象；追加日志不进入处理签名，不会触发已完成 case 重跑。若历史响应未保存用量，无法从已有断点精确补录。
+每行包含 `run_id`、`call_id`、`request_attempt`、`case_uid`、`stage`、文本/视觉角色、模型、响应格式、请求状态、`finish_reason`、`raw_usage`，以及规范化的 `input_tokens`、`output_tokens`、`total_tokens`、`reasoning_tokens`、`output_text_tokens`。文本和视觉请求均记录首个 choice 的 `finish_reason`；服务端未返回或请求失败时为 `null`。`output_non_reasoning_tokens` 是 `output_tokens - reasoning_tokens`，仅表示非思考输出，不一定全是正文。只有服务端明确返回 `completion_tokens_details.text_tokens` 时，`output_text_tokens` 才是直接报告的正文用量；其他缺失字段记录为 `null`，汇总中的 `*_reported_requests` 表示有多少次请求真正提供了该项，不能把缺失值理解成零。`status=success` 仅表示 HTTP 响应可解析，不代表候选或评估通过语义校验。模块不主动记录 API key、提示词、图片或模型正文，但会原样记录服务端的 `usage` 对象；追加日志不进入处理签名，不会触发已完成 case 重跑。历史请求的 `finish_reason` 和用量不能从断点补录。
 
 发起模型 HTTP 请求前会检查用量日志路径可写；路径不可写时不会产生该次模型请求。若运行过程中日志写入失败，程序会记录错误并在本轮汇总中增加 `write_failures`，保留已完成请求的响应或原始模型异常，并停止后续模型请求，避免继续产生无法记录的用量；清洗或评估命令最终返回非零退出码，提醒核查日志缺口。
 
 例如查看本次运行的逐请求用量：
 
 ```bash
-jq -c '{run_id, case_uid, stage, status, input_tokens, output_tokens, reasoning_tokens, output_text_tokens}' /data/zirui/Kbase/model_usage_logs/evaluation/requests.jsonl
+jq -c '{run_id, case_uid, stage, status, finish_reason, input_tokens, output_tokens, reasoning_tokens, output_text_tokens}' /data/zirui/Kbase/model_usage_logs/evaluation/requests.jsonl
 ```
 
 ## 图片流程
@@ -215,7 +213,7 @@ jq -c '{run_id, case_uid, stage, status, input_tokens, output_tokens, reasoning_
 - 源 case、schema、提示词、模型、服务地址、路径策略变化时，相应 case 会重新处理；
 - API key 永远不会写入断点文件。
 
-清洗、图片概要或审计提示词版本，以及 `--temperature`、`--max-tokens`、`--response-format` 变化会改变清洗处理签名，使已有 `completed`/`discarded`/`review_required` case 自动重新处理。通过 Python API 传入 `OpenAICompatibleClient` 时，签名以实际文本和视觉客户端的请求参数为准，并分别记录两者的温度和最大输出 token 数。图片概要请求不使用 JSON 响应模式，因此其缓存键包含图片、模型/服务、独立的图片概要提示词版本、视觉客户端的温度和最大输出 token 数，但不包含 `--response-format`；仅更新清洗提示词不会使图片概要缓存失效。本次将图片提示词版本补入清洗处理签名，因此升级后旧清洗断点会一次性失效并重处理目标 case；图片提示词内容及缓存键未变，已有图片概要仍可复用。评估签名不受此项清洗签名修复影响；若需与旧结果做严格 A/B 比较，仍须满足前述新版评估签名一致性要求。
+清洗、图片概要或审计提示词版本，以及 `--temperature`、`--response-format` 变化会改变清洗处理签名；`--max-tokens` 仍发送给模型，但不再影响清洗或评估的 case 续传签名。图片概要缓存键仍包含视觉客户端实际使用的最大输出 token 数，改变该上限后仅在需要重新生成图片概要时使用新的缓存项。旧版断点若仅因签名包含最大输出 token 数而不同，可在原上限为默认值或与当前值相同时自动安全迁移；旧运行使用自定义上限且现已更改时，指定 `--previous-max-tokens 原值`。签名中其他配置不匹配不会迁移。升级前历史请求的 `finish_reason` 无法补录。
 
 最终输出也会在每条 case 后重建并原子替换，因此中途退出时已经完成的数据仍是合法 JSON。
 
